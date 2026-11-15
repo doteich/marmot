@@ -3,9 +3,33 @@ import {
   registerables,
 } from 'chart.js'
 import 'chartjs-adapter-date-fns'
+import annotationPlugin from 'chartjs-plugin-annotation'
+import ChartDataLabels from 'chartjs-plugin-datalabels'
 
 // Register all core controllers, elements, scales and plugins
 Chart.register(...registerables)
+
+// ---------------------------------------------------------------------------
+// Shared plugins for extension widgets
+// ---------------------------------------------------------------------------
+// External widgets reuse the single Chart instance exposed on
+// `window.__MARMOT_SDK__.chartjs` — they must NOT value-import from `chart.js`,
+// because a bare `from "chart.js"` specifier has no browser import map entry
+// and would fail to resolve. (Type-only imports are fine; they are erased.)
+//
+// Registering the common plugins here means every widget that builds charts on
+// that shared instance inherits them. `chartjs-adapter-date-fns` is imported
+// above, so time scales and date-fns formatting work too.
+
+// Safe: annotation does nothing unless a chart sets `plugins.annotation`.
+Chart.register(annotationPlugin)
+
+Chart.register(ChartDataLabels)
+// `chartjs-plugin-datalabels` would draw a value label on every element by
+// default, which would change the look of the existing built-in charts. Keep it
+// registered but dormant, and let a widget opt in per chart with:
+//   plugins: { datalabels: { display: true } }
+Chart.defaults.set('plugins.datalabels', { display: false })
 
 // Expose on window for external ESM widgetsHot-loaded from MinIO
 if (typeof window !== 'undefined') {

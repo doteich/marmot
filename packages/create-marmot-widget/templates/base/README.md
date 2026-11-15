@@ -19,7 +19,7 @@ inspector, so you can develop the widget and its config in isolation.
 
 ```
 {{WIDGET_ID}}/
-├─ manifest.json            # extension metadata the host reads on upload
+├─ manifest.json            # extension metadata (name, category, palette icon)
 ├─ vite.config.ts           # lib-mode build + CSS-in-JS injection + vue external
 ├─ scripts/package.mjs      # builds the uploadable .zip archive
 └─ src/
@@ -43,7 +43,8 @@ pnpm package      # build, then zip dist/bundle.js + manifest.json
 
 Upload the resulting `{{WIDGET_ID}}-{{WIDGET_VERSION}}.zip` through the Marmot
 **Admin Panel → Extensions → Upload**. Once enabled it appears in the designer
-widget palette.
+widget palette, with its name tinted in the accent colour and its card showing
+the `icon` declared in `manifest.json`.
 
 ## Contracts
 

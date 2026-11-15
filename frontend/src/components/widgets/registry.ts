@@ -25,6 +25,12 @@ export interface WidgetManifest<TProps = Record<string, unknown>> {
   category: WidgetCategory
   description: string
   icon: string
+  /**
+   * True when this widget was loaded from an uploaded third-party extension
+   * bundle. The palette uses this to visually distinguish custom extensions
+   * from Marmot's built-in widgets, regardless of the declared category.
+   */
+  isExtension?: boolean
   defaultSize: {
     width: number
     height: number

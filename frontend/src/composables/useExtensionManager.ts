@@ -1,5 +1,5 @@
 import { ref, h, markRaw, type Component } from 'vue'
-import { iconComputerSettings } from '@sit-onyx/icons'
+import * as OnyxIcons from '@sit-onyx/icons'
 import {
   registerWidget,
   unregisterWidget,
@@ -16,6 +16,7 @@ export interface ExtensionManifestData {
   category: string
   description?: string
   author?: string
+  icon?: string
   entry?: string
   defaultSize: {
     width: number
@@ -45,6 +46,28 @@ const extensions = ref<ExtensionItem[]>([])
 const isLoading = ref(false)
 const error = ref<string | null>(null)
 let hasInitialized = false
+
+/**
+ * Resolve an Onyx icon by its exported name (e.g. "iconPalletBoxes").
+ *
+ * @sit-onyx/icons exports every icon as a plain string, and the host already
+ * bundles the whole namespace (see `window.__MARMOT_SDK__` in main.ts), so a
+ * dynamic lookup is free. Unknown or missing names fall back to the default
+ * widget icon so a typo in a manifest never breaks the palette.
+ */
+function resolveExtensionIcon(iconName?: string): string {
+  const fallback = OnyxIcons.iconComputerSettings
+  if (!iconName) return fallback
+
+  const icon = (OnyxIcons as Record<string, unknown>)[iconName]
+  if (typeof icon !== 'string') {
+    console.warn(
+      `[Marmot Extensions] Unknown icon "${iconName}" in manifest, falling back to the default icon.`
+    )
+    return fallback
+  }
+  return icon
+}
 
 export function useExtensionManager() {
   /**
@@ -79,7 +102,8 @@ export function useExtensionManager() {
         name: ext.name,
         category: (ext.category as WidgetCategory) || 'custom',
         description: ext.description || ext.manifest?.description || '',
-        icon: iconComputerSettings,
+        icon: resolveExtensionIcon(ext.manifest?.icon),
+        isExtension: true,
         defaultSize: ext.manifest?.defaultSize || { width: 220, height: 220 },
         defaultProps: ext.manifest?.defaultProps || {},
         widgetComponent,
@@ -100,7 +124,8 @@ export function useExtensionManager() {
         name: `${ext.name} (Error)`,
         category: (ext.category as WidgetCategory) || 'custom',
         description: `Failed to load: ${errMsg}`,
-        icon: iconComputerSettings,
+        icon: resolveExtensionIcon(ext.manifest?.icon),
+        isExtension: true,
         defaultSize: ext.manifest?.defaultSize || { width: 220, height: 220 },
         defaultProps: ext.manifest?.defaultProps || {},
         widgetComponent: markRaw(h(WidgetErrorFallback, {

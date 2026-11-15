@@ -25,6 +25,10 @@ const (
 
 var validIDRegex = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
+// Onyx icon names are camelCase identifiers prefixed with "icon"
+// (e.g. "iconPalletBoxes"), matching the named exports of @sit-onyx/icons.
+var validIconNameRegex = regexp.MustCompile(`^icon[A-Za-z0-9]+$`)
+
 var reservedWidgetIDs = map[string]bool{
 	"svg-machine":   true,
 	"gauge":         true,
@@ -57,6 +61,7 @@ type ExtensionManifest struct {
 	Category     string                 `json:"category"`
 	Description  string                 `json:"description,omitempty"`
 	Author       string                 `json:"author,omitempty"`
+	Icon         string                 `json:"icon,omitempty"`
 	Entry        string                 `json:"entry,omitempty"`
 	DefaultSize  WidgetSize             `json:"defaultSize"`
 	DefaultProps map[string]interface{} `json:"defaultProps"`
@@ -136,6 +141,14 @@ func validateManifest(m *ExtensionManifest) error {
 	}
 	if len(m.Name) > 100 {
 		return fmt.Errorf("extension 'name' cannot exceed 100 characters")
+	}
+
+	// Optional: an Onyx icon name used to render the widget in the palette.
+	// Validated by prefix/convention only — the frontend falls back to a
+	// default icon if the name is unknown to @sit-onyx/icons.
+	m.Icon = strings.TrimSpace(m.Icon)
+	if m.Icon != "" && !validIconNameRegex.MatchString(m.Icon) {
+		return fmt.Errorf("extension 'icon' must be a valid Onyx icon name (e.g. 'iconPalletBoxes')")
 	}
 
 	m.Version = strings.TrimSpace(m.Version)

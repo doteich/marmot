@@ -28,6 +28,7 @@ category, description, author, and default size.
 | `--name <text>` | Display name (default: Title Case of the id) |
 | `--description <text>` | Widget description |
 | `--author <text>` | Author name |
+| `--icon <name>` | Onyx palette icon name, e.g. `iconPalletBoxes` (default: per template) |
 | `--dir <path>` | Target directory (default `./<id>`) |
 | `-y`, `--yes` | Non-interactive: accept all defaults |
 | `--force` | Overwrite a non-empty target directory |
@@ -46,11 +47,11 @@ npm create marmot-widget my-gauge --dir widgets/my-gauge
 
 ## Templates
 
-| Template | Demonstrates |
-| --- | --- |
-| `minimal` | The smallest possible widget + config pair. |
-| `counter` | Numeric readout with ▲/▼/◆ trend derived from a sliding window of the last N live samples. |
-| `tank` | SVG vessel with a liquid fill clipped to a percentage (`<clipPath>`). |
+| Template | Demonstrates | Default icon |
+| --- | --- | --- |
+| `minimal` | The smallest possible widget + config pair. | `iconBox` |
+| `counter` | Numeric readout with ▲/▼/◆ trend derived from a sliding window of the last N live samples. | `iconChartUp` |
+| `tank` | SVG vessel with a liquid fill clipped to a percentage (`<clipPath>`). | `iconContainers` |
 
 ## What you get
 
@@ -102,6 +103,7 @@ and contents:
 | `{{WIDGET_CATEGORY}}` | manifest category |
 | `{{WIDGET_DESCRIPTION}}` / `{{WIDGET_DESCRIPTION_JSON}}` | description |
 | `{{WIDGET_AUTHOR}}` / `{{WIDGET_AUTHOR_JSON}}` | author |
+| `{{WIDGET_ICON}}` | Onyx palette icon name (e.g. `iconPalletBoxes`) |
 | `{{WIDGET_VERSION}}` | initial version (`1.0.0`) |
 | `{{DEFAULT_WIDTH}}` / `{{DEFAULT_HEIGHT}}` | default size |
 | `{{DEFAULT_PROPS_JSON}}` / `{{DEFAULT_PROPS_JS}}` | `manifest.json#defaultProps` |

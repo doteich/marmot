@@ -5,6 +5,7 @@
   "category": "{{WIDGET_CATEGORY}}",
   "description": "{{WIDGET_DESCRIPTION_JSON}}",
   "author": "{{WIDGET_AUTHOR_JSON}}",
+  "icon": "{{WIDGET_ICON}}",
   "entry": "bundle.js",
   "defaultSize": {
     "width": {{DEFAULT_WIDTH}},

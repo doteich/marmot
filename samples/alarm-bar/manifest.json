@@ -1,0 +1,28 @@
+{
+  "id": "alarm-bar",
+  "name": "Alarm Bar",
+  "version": "1.0.0",
+  "category": "indicator",
+  "description": "Alarm Bar widget for Marmot",
+  "author": "meich",
+  "icon": "iconTriangleWarning",
+  "entry": "bundle.js",
+  "defaultSize": {
+    "width": 160,
+    "height": 170
+  },
+  "defaultProps": {
+    "label": "Counter",
+    "unit": "",
+    "precision": 1,
+    "value": 0,
+    "dataPoint": "",
+    "windowSize": 5,
+    "flatThreshold": 0.001,
+    "showDelta": true,
+    "upColor": "#10b981",
+    "downColor": "#ef4444",
+    "flatColor": "#f59e0b",
+    "backgroundColor": ""
+  }
+}

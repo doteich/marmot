@@ -15,7 +15,7 @@ const CATEGORIES = [
   { value: 'custom', label: 'custom', hint: 'anything else' },
 ]
 
-const VALUE_FLAGS = new Set(['template', 'category', 'dir', 'description', 'author', 'name'])
+const VALUE_FLAGS = new Set(['template', 'category', 'dir', 'description', 'author', 'name', 'icon'])
 
 const HELP = `
 create-marmot-widget — scaffold a Marmot SCADA/HMI extension widget
@@ -30,6 +30,7 @@ Options
   --name <text>        Display name (default: Title Case of <name>)
   --description <text> Widget description
   --author <text>      Author name
+  --icon <name>        Onyx palette icon, e.g. iconPalletBoxes (default: per template)
   --dir <path>         Target directory (default: ./<name>)
   --yes, -y            Accept all defaults, skip interactive prompts
   --force              Overwrite an existing non-empty target directory
@@ -207,6 +208,20 @@ async function buildPlan(opts, variants, prompter) {
   }
   if (author === undefined || author === '') author = detectAuthor()
 
+  // Palette icon: an Onyx icon name (see https://onyx.schwarz/components/basic/icon).
+  // Only the naming convention is enforced here; the host falls back to a
+  // default icon at runtime if the name is unknown.
+  let icon = opts.flags.icon
+  if (icon === undefined && prompter) {
+    icon = await prompter.text('Palette icon (Onyx icon name)', { defaultValue: preset.defaultIcon })
+  }
+  if (icon === undefined || icon === '') icon = preset.defaultIcon
+  if (!/^icon[A-Za-z0-9]+$/.test(icon)) {
+    throw new Error(
+      `Invalid icon "${icon}". Use an Onyx icon name such as "iconPalletBoxes" (https://onyx.schwarz/components/basic/icon).`,
+    )
+  }
+
   let width = preset.defaultSize.width
   let height = preset.defaultSize.height
   if (prompter) {
@@ -247,6 +262,7 @@ async function buildPlan(opts, variants, prompter) {
     WIDGET_DESCRIPTION_JSON: toJsonStringBody(description),
     WIDGET_AUTHOR: author,
     WIDGET_AUTHOR_JSON: toJsonStringBody(author),
+    WIDGET_ICON: icon,
     WIDGET_VERSION: '1.0.0',
     DEFAULT_WIDTH: String(width),
     DEFAULT_HEIGHT: String(height),
@@ -255,7 +271,17 @@ async function buildPlan(opts, variants, prompter) {
     YEAR: String(new Date().getFullYear()),
   }
 
-  return { id, name, variant, targetDir, relativeTarget, tokens, install, packageManager: detectPackageManager() }
+  return {
+    id,
+    name,
+    variant,
+    icon,
+    targetDir,
+    relativeTarget,
+    tokens,
+    install,
+    packageManager: detectPackageManager(),
+  }
 }
 
 /* -------------------------------------------------------------------------- */
@@ -270,6 +296,7 @@ function printSummary(plan) {
   \x1b[2mProject:  \x1b[0m${rel(plan.targetDir)}
   \x1b[2mWidget:   \x1b[0msrc/${plan.tokens.WIDGET_PASCAL}.vue
   \x1b[2mConfig:   \x1b[0msrc/${plan.tokens.WIDGET_PASCAL}Config.vue
+  \x1b[2mIcon:     \x1b[0m${plan.icon}
 `)
 }
 

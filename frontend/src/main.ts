@@ -1,5 +1,5 @@
 import { createApp } from 'vue'
-import { createOnyx } from 'sit-onyx'
+import { createOnyx, OnyxBadge, OnyxButton, OnyxIcon } from 'sit-onyx'
 import App from './App.vue'
 import router from './router'
 
@@ -11,6 +11,7 @@ import './assets/main.css'
 import * as Vue from 'vue'
 import * as OnyxIcons from '@sit-onyx/icons'
 import * as ChartJS from 'chart.js'
+import { telemetryHelpers } from './composables/useTelemetryHelpers'
 
 declare global {
   interface Window {
@@ -19,6 +20,23 @@ declare global {
       vue: typeof Vue
       icons: typeof OnyxIcons
       chartjs: typeof ChartJS
+      /**
+       * Shared Onyx components.
+       *
+       * External widgets must NOT value-import from `sit-onyx` (that bundles the
+       * whole design system, ~200 kB) and must NOT list it in vite externals
+       * either — a bare `from "sit-onyx"` specifier has no browser import map
+       * entry and would fail to resolve at runtime. Read the component here and
+       * render it dynamically instead:
+       *
+       *   `<component :is="sdk.onyx.OnyxIcon" :icon="sdk.icons.iconTriangleWarning" />`
+       */
+      onyx: {
+        OnyxIcon: typeof OnyxIcon
+        OnyxBadge: typeof OnyxBadge
+        OnyxButton: typeof OnyxButton
+      }
+      telemetry: typeof telemetryHelpers
     }
   }
 }
@@ -31,6 +49,12 @@ window.__MARMOT_SDK__ = {
   vue: Vue,
   icons: OnyxIcons,
   chartjs: ChartJS,
+  onyx: {
+    OnyxIcon,
+    OnyxBadge,
+    OnyxButton,
+  },
+  telemetry: telemetryHelpers,
 }
 
 const app = createApp(App)

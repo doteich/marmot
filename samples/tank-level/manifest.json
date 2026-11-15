@@ -4,7 +4,8 @@
   "version": "1.0.0",
   "category": "indicator",
   "description": "Industrial tank gauge with selectable vessel geometries and dynamic liquid fill",
-  "author": "Marmot Dev",
+  "author": "meich",
+  "icon": "iconContainers",
   "entry": "bundle.js",
   "defaultSize": {
     "width": 220,

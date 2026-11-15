@@ -127,7 +127,9 @@ const categories = computed(() => {
           >
             <OnyxIcon :icon="item.icon" class="card-icon" />
             <div class="card-info">
-              <div class="card-title">{{ item.name }}</div>
+              <div class="card-title" :class="{ 'is-extension': item.isExtension }">
+                {{ item.name }}
+              </div>
               <div class="card-desc">{{ item.description }}</div>
             </div>
           </div>
@@ -341,6 +343,12 @@ const categories = computed(() => {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* Third-party extensions are tinted with the accent colour so they stand out
+   from Marmot's built-in widgets in the palette. */
+.card-title.is-extension {
+  color: var(--app-accent);
 }
 
 .card-desc {

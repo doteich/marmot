@@ -154,6 +154,7 @@ The backend reads and validates this file on upload.
   "category": "indicator",
   "description": "Numerical readout with a directional trend arrow",
   "author": "Marmot Dev",
+  "icon": "iconChartUp",
   "entry": "bundle.js",
   "defaultSize": { "width": 260, "height": 170 },
   "defaultProps": {
@@ -174,6 +175,7 @@ The backend reads and validates this file on upload.
 | `category` | string | – | One of `layout`, `indicator`, `chart`, `annotation`, `custom`. Defaults to `custom`. |
 | `description` | string | – | Shown in the palette tooltip / admin list. |
 | `author` | string | – | Free text. |
+| `icon` | string | – | Onyx icon name shown in the widget palette, e.g. `"iconPalletBoxes"`. Must match `^icon[A-Za-z0-9]+$`. Unknown names fall back to `iconComputerSettings` at runtime. Browse names at [onyx.schwarz/components/basic/icon](https://onyx.schwarz/components/basic/icon). |
 | `entry` | string | – | Bundle file inside the zip. Defaults to `bundle.js`. Must be a safe relative path (no `..`, no leading `/`). |
 | `defaultSize` | object | ✅ | `{ width, height }` in px, each `1…4000`. Used for the initial component size on drop. |
 | `defaultProps` | object | – | Arbitrary JSON. Seeded into the component's `props` when it is added to the canvas. Defaults to `{}`. |
@@ -181,6 +183,13 @@ The backend reads and validates this file on upload.
 > **`id` = `type`.** The manifest `id` is what the designer writes into every
 > component instance (`component.type`). Changing an `id` after widgets have
 > been placed breaks their binding, so pick it once.
+
+> **Palette presentation.** Widgets loaded from an uploaded extension are
+> visually distinguished in the designer palette: their name is rendered in the
+> theme accent colour (`--app-accent`) and their card shows the manifest
+> `icon`. This applies **regardless of `category`** — an extension declaring
+> `"category": "indicator"` still tints its name while sitting alongside the
+> built-in indicators. Built-in Marmot widgets keep the default text colour.
 
 ---
 
@@ -227,21 +236,51 @@ in `manifest.json#defaultProps` arrive as regular props too.
 
 ### 6.2 Reading live telemetry
 
-`telemetryValues` is a reactive map maintained by the host. Read the value for
-the bound data point and fall back to a manual value when unbound:
+`telemetryValues` is a reactive map maintained by the host. It is keyed by data
+point id and holds the **latest** value for each:
+
+```ts
+{ "ns=2;s=Tank1.Level": 640, "ns=2;s=Packer1.Status": true, ... }
+```
+
+#### Use the host coercion helpers (recommended)
+
+The host publishes typed helpers on the SDK bridge so every widget does not have
+to re-implement number/string/boolean coercion:
+
+| Helper | Returns | Accepts |
+| --- | --- | --- |
+| `telemetry.getNumber(values, dataPoint, fallback?)` | finite `number` | numbers, numeric strings, booleans (`1`/`0`) |
+| `telemetry.getString(values, dataPoint, fallback?)` | `string` | everything, stringified |
+| `telemetry.getBool(values, dataPoint, fallback?)` | `boolean` | booleans, `0`/`1`, `"true"`/`"false"`/`"on"`/`"off"`/`"yes"`/`"no"` |
 
 ```ts
 import { computed } from 'vue'
 
-const props = withDefaults(
-  defineProps<{
-    dataPoint?: string
-    value?: number
-    telemetryValues?: Record<string, unknown>
-  }>(),
-  { dataPoint: '', value: 0, telemetryValues: () => ({}) },
-)
+const currentValue = computed<number>(() => {
+  const fallback = props.value ?? 0
+  const helpers = window.__MARMOT_SDK__?.telemetry
+  return helpers ? helpers.getNumber(props.telemetryValues, props.dataPoint, fallback) : fallback
+})
+```
 
+#### Why single-key access is enough (and fast)
+
+`telemetryValues` is a Vue `reactive` Proxy. Inside a `computed`, reading
+`telemetryValues[dataPoint]` records **exactly that one key** as a dependency.
+Vue's scheduler then recomputes the widget only when *its* data point changes —
+`telemetryValues` being a large shared object costs nothing, because untouched
+keys never trigger recomputation.
+
+> ⚠️ Do **not** iterate the whole map (e.g. `Object.values(props.telemetryValues)`)
+> in a computed. That touches every key and makes the widget recompute on *any*
+> telemetry update.
+
+#### Reading without the helpers
+
+The equivalent hand-rolled pattern (what the helpers replace) is:
+
+```ts
 const currentValue = computed<number>(() => {
   const raw = props.dataPoint ? props.telemetryValues?.[props.dataPoint] : undefined
   if (raw !== undefined && raw !== null) {
@@ -252,6 +291,14 @@ const currentValue = computed<number>(() => {
   return Number.isFinite(fallback) ? fallback : 0
 })
 ```
+
+#### Development workbenches
+
+`window.__MARMOT_SDK__` only exists inside Marmot. A standalone `pnpm dev`
+workbench has no host, so the generated workbench installs a dev-only bridge
+(`src/dev/marmot-sdk-shim.ts`, imported first in `src/main.ts`) that mirrors the
+host helpers. It is imported only by `src/main.ts`, so it never ships in
+`bundle.js` — verified by inspecting the built bundle.
 
 > The host delivers only the **latest** value per data point. If your widget
 > needs a short history (trends, rates, deltas), keep your own sliding window —

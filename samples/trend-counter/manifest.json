@@ -4,7 +4,8 @@
   "version": "1.0.0",
   "category": "indicator",
   "description": "Numerical readout with a directional trend arrow computed from the last live samples",
-  "author": "Marmot Dev",
+  "author": "meich",
+  "icon": "iconChartUp",
   "entry": "bundle.js",
   "defaultSize": {
     "width": 260,

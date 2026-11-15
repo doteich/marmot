@@ -26,12 +26,14 @@ const VARIANT_META = {
     description: 'Bare-bones widget + config to start from scratch',
     width: 240,
     height: 160,
+    icon: 'iconBox',
     defaultProps: { value: 0, dataPoint: '', backgroundColor: '' },
   },
   counter: {
     description: 'Trend counter: numeric readout with ▲/▼/◆ trend from the last N samples',
     width: 260,
     height: 170,
+    icon: 'iconChartUp',
     defaultProps: {
       label: 'Counter',
       unit: '',
@@ -51,6 +53,7 @@ const VARIANT_META = {
     description: 'Tank gauge: SVG vessel with liquid fill clipped to a percentage',
     width: 220,
     height: 320,
+    icon: 'iconContainers',
     defaultProps: {
       shape: 'tank_barrel',
       fillColor: '#0284c7',
@@ -79,6 +82,7 @@ export function listVariants() {
         description: meta?.description ?? `${entry.name} widget template`,
         defaultSize: { width: meta?.width ?? 240, height: meta?.height ?? 160 },
         defaultProps: meta?.defaultProps ?? { value: 0, dataPoint: '', backgroundColor: '' },
+        defaultIcon: meta?.icon ?? 'iconComputerSettings',
       }
     })
 }

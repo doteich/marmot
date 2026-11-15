@@ -27,6 +27,7 @@ func TestValidateManifest(t *testing.T) {
 				Version:     "1.0.0",
 				Category:    "indicator",
 				Description: "Tank gauge with liquid fill",
+				Icon:        "iconContainers",
 				DefaultSize: WidgetSize{Width: 200, Height: 300},
 				DefaultProps: map[string]interface{}{
 					"capacity": 1000,
@@ -106,6 +107,19 @@ func TestValidateManifest(t *testing.T) {
 			},
 			expectError: true,
 			errMsg:      "invalid entry path",
+		},
+		{
+			name: "Invalid icon name",
+			manifest: ExtensionManifest{
+				ID:          "tank-level",
+				Name:        "Tank Level",
+				Version:     "1.0.0",
+				Category:    "indicator",
+				Icon:        "containers",
+				DefaultSize: WidgetSize{Width: 100, Height: 100},
+			},
+			expectError: true,
+			errMsg:      "valid Onyx icon name",
 		},
 	}
 
