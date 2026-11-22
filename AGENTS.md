@@ -133,6 +133,8 @@ pnpm --dir frontend format
 Reference widgets live in [`samples/`](file:///C:/Users/meich/Desktop/Development/WebDev/canvas-line-viewer/samples):
 - [`samples/tank-level`](file:///C:/Users/meich/Desktop/Development/WebDev/canvas-line-viewer/samples/tank-level) — SVG vessel gauge, `<clipPath>` liquid fill.
 - [`samples/trend-counter`](file:///C:/Users/meich/Desktop/Development/WebDev/canvas-line-viewer/samples/trend-counter) — numeric readout with ▲/▼/◆ trend from a sliding window of live samples.
+- [`samples/alarm-bar`](file:///C:/Users/meich/Desktop/Development/WebDev/canvas-line-viewer/samples/alarm-bar) — live-value state machine (alarm / ok / not connected) driven by the SDK bridge.
+- [`samples/stats-card`](file:///C:/Users/meich/Desktop/Development/WebDev/canvas-line-viewer/samples/stats-card) — historical min / average / max over the dashboard time range (TimescaleDB).
 
 ```bash
 # Start local widget dev workbench (theme switcher + simulated telemetry)
@@ -148,7 +150,7 @@ pnpm --dir samples/tank-level run package
 Scaffold a new widget project from the extension SDK tooling
 ([`packages/create-marmot-widget`](file:///C:/Users/meich/Desktop/Development/WebDev/canvas-line-viewer/packages/create-marmot-widget)):
 ```bash
-# Interactive scaffold (templates: minimal | counter | tank)
+# Interactive scaffold (templates: minimal | counter | tank | stats)
 pnpm create marmot-widget my-widget
 
 # Non-interactive with an explicit template

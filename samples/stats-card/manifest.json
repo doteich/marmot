@@ -1,0 +1,22 @@
+{
+  "id": "stats-card",
+  "name": "Stats Card",
+  "version": "1.0.0",
+  "category": "indicator",
+  "description": "Min / average / max of a data point over the dashboard time range",
+  "author": "meich",
+  "icon": "iconCalculator",
+  "entry": "bundle.js",
+  "defaultSize": {
+    "width": 260,
+    "height": 170
+  },
+  "defaultProps": {
+    "label": "",
+    "dataPoint": "",
+    "unit": "",
+    "precision": 1,
+    "timeRange": "",
+    "backgroundColor": ""
+  }
+}

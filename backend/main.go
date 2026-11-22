@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"github.com/danielgtaylor/huma/v2/adapters/humachi"
@@ -143,8 +144,28 @@ func main() {
 		DefaultStatus: http.StatusOK,
 	}, GetDatapoints)
 
+	// An explicit server with timeouts.
+	//
+	// `http.ListenAndServe` builds a zero-value http.Server, which leaves
+	// IdleTimeout, ReadTimeout and WriteTimeout at 0 — meaning "never". Idle
+	// keep-alive connections then stay open indefinitely, and the Vite dev proxy
+	// can hand a new request to a socket that has already been torn down. That
+	// surfaces as an intermittent 502 Bad Gateway from :5173 while nothing is
+	// logged here, because the request never reaches this process.
+	//
+	// IdleTimeout is the important one: it makes this server the predictable
+	// closer, so pooled connections are retired before the proxy reuses them.
+	server := &http.Server{
+		Addr:              "127.0.0.1:3000",
+		Handler:           router,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       60 * time.Second,
+		WriteTimeout:      60 * time.Second,
+		IdleTimeout:       15 * time.Second,
+	}
+
 	Logger.Info("server listening", "addr", "http://127.0.0.1:3000", "docs", "http://127.0.0.1:3000/docs")
-	if err := http.ListenAndServe("127.0.0.1:3000", router); err != nil {
+	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		Logger.Error("unable to startup webserver", "error", err)
 	}
 }

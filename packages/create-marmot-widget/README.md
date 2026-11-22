@@ -52,6 +52,11 @@ npm create marmot-widget my-gauge --dir widgets/my-gauge
 | `minimal` | The smallest possible widget + config pair. | `iconBox` |
 | `counter` | Numeric readout with ▲/▼/◆ trend derived from a sliding window of the last N live samples. | `iconChartUp` |
 | `tank` | SVG vessel with a liquid fill clipped to a percentage (`<clipPath>`). | `iconContainers` |
+| `stats` | Historical stats card — min / average / max over the dashboard's time range, via the `__MARMOT_SDK__.history` bridge. | `iconCalculator` |
+
+The `stats` template additionally ships `src/marmot-sdk.d.ts` (typed SDK surface)
+and `src/dev/marmot-sdk-shim.ts` (a mock history API so `pnpm dev` works without
+a backend).
 
 ## What you get
 

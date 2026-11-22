@@ -12,6 +12,8 @@ import * as Vue from 'vue'
 import * as OnyxIcons from '@sit-onyx/icons'
 import * as ChartJS from 'chart.js'
 import { telemetryHelpers } from './composables/useTelemetryHelpers'
+import { fetchTelemetryHistory } from './composables/useHistoricalTelemetry'
+import { onTimeRangeChange, useTelemetryCoordinator } from './composables/useTelemetryCoordinator'
 
 declare global {
   interface Window {
@@ -37,12 +39,35 @@ declare global {
         OnyxButton: typeof OnyxButton
       }
       telemetry: typeof telemetryHelpers
+      /**
+       * Historical telemetry (TimescaleDB-backed).
+       *
+       * `fetch` hits `/api/telemetry/history` directly — use it when you need a
+       * specific aggregation or a private time window. `getTimeRange` /
+       * `subscribeTimeRange` expose the dashboard's shared "Time" selector so a
+       * widget can follow the same window the operator picked.
+       */
+      history: {
+        fetch: typeof fetchTelemetryHistory
+        getTimeRange: () => string
+        subscribeTimeRange: (callback: (range: string) => void) => () => void
+      }
     }
   }
 }
 
 if (typeof window !== 'undefined' && !window.process) {
   window.process = { env: { NODE_ENV: 'production' } }
+}
+
+// Shared dashboard time-range selector (driven by the designer header's "Time"
+// pill). Exposed to widgets so they can follow the operator's chosen window.
+const { timeRange } = useTelemetryCoordinator()
+
+const historyApi = {
+  fetch: fetchTelemetryHistory,
+  getTimeRange: (): string => timeRange.value,
+  subscribeTimeRange: onTimeRangeChange,
 }
 
 window.__MARMOT_SDK__ = {
@@ -55,6 +80,7 @@ window.__MARMOT_SDK__ = {
     OnyxButton,
   },
   telemetry: telemetryHelpers,
+  history: historyApi,
 }
 
 const app = createApp(App)

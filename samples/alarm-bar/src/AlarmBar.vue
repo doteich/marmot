@@ -76,25 +76,26 @@ const shownBackground = computed(() => {
 </script>
 
 <template>
-  <div class="widget-card counter-widget" :class="shownBackground === '' ? 'widget-glass' : ''"
+  <div class="widget-card alarm-bar-widget" :class="shownBackground === '' ? 'widget-glass' : ''"
     :style="{ background: shownBackground }">
 
-    <div class="alarm-bar-widget">
-      <div class="alarm-bar-icon-container">
-        <component v-if="OnyxIcon" :is="OnyxIcon" :icon="shownIcon" />
-      </div>
-      <div class="alarm-bar-body">
-        <span v-if="label" class="counter-label">{{ label }}</span>
-        <div class="alarm-bar-value-container">
-          <span>{{ shownText }}</span>
-        </div>
+
+    <div class="alarm-bar-icon-container">
+      <component v-if="OnyxIcon" :is="OnyxIcon" :icon="shownIcon" />
+    </div>
+    <div class="alarm-bar-body">
+      <span v-if="label" class="counter-label">{{ label }}</span>
+      <div class="alarm-bar-value-container">
+        <span>{{ shownText }}</span>
       </div>
     </div>
+
   </div>
 </template>
 
 <style scoped>
 .alarm-bar-widget {
+  border-radius: 4px;
   width: 100%;
   height: 100%;
   display: flex;
@@ -115,6 +116,7 @@ const shownBackground = computed(() => {
   justify-content: flex-start;
   gap: 4px;
   width: 100%;
+  height: 100%;
 }
 
 .alarm-bar-icon-container {
@@ -129,5 +131,9 @@ const shownBackground = computed(() => {
 
 .alarm-bar-value-container {
   font-size: 1.5rem;
+  display: flex;
+  justify-content: center;
+  height: 100%;
+  width: 100%;
 }
 </style>

@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="420" viewBox="0 0 920 420" role="img" aria-labelledby="title desc">
+  <title id="title">Marmot Alarm Bar widget — three display states</title>
+  <desc id="desc">Reference rendering of the alarm-bar extension widget in its not-connected, alarm and running states.</desc>
+
+  <defs>
+    <linearGradient id="glass" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#222225" stop-opacity="0.85" />
+      <stop offset="100%" stop-color="#1c1c20" stop-opacity="0.9" />
+    </linearGradient>
+  </defs>
+
+  <style>
+    .artboard { fill: #121215; }
+    .card { stroke-width: 1; }
+    .glass { fill: url(#glass); stroke: rgba(255,255,255,0.22); }
+    .alarm { fill: #ef4444; stroke: #dc2626; }
+    .ok { fill: #36966c; stroke: #2d7d5a; }
+    .slot { fill: rgba(0,0,0,0.40); }
+    .label {
+      fill: #f4f4f5; opacity: 0.7;
+      font: 600 16px 'Source Sans 3', 'Segoe UI', Helvetica, Arial, sans-serif;
+      letter-spacing: 1.2px;
+    }
+    .value {
+      fill: #f4f4f5;
+      font: 700 28px 'Source Sans 3', 'Segoe UI', Helvetica, Arial, sans-serif;
+    }
+    .caption {
+      fill: #a1a1aa;
+      font: 400 15px 'Source Sans 3', 'Segoe UI', Helvetica, Arial, sans-serif;
+    }
+    .strong { fill: #f4f4f5; font-weight: 700; }
+    .glyph { fill: none; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+    .glyph-muted { stroke: #a1a1aa; }
+    .glyph-bright { stroke: #ffffff; }
+  </style>
+
+  <rect class="artboard" width="920" height="420" />
+
+  <!-- ================= State 1: not connected ================= -->
+  <g>
+    <rect class="card glass" x="60" y="50" width="240" height="255" rx="12" />
+
+    <rect class="slot" x="66" y="56" width="48" height="243" rx="8" />
+    <!-- iconLinkUnlink -->
+    <g class="glyph glyph-muted" transform="translate(90 178)">
+      <rect x="-18" y="-6" width="16" height="12" rx="6" />
+      <rect x="2" y="-6" width="16" height="12" rx="6" />
+      <line x1="-20" y1="16" x2="20" y2="-16" />
+    </g>
+
+    <text class="label" x="207" y="120" text-anchor="middle">MACHINE</text>
+    <text class="value" x="207" y="184" text-anchor="middle">Not</text>
+    <text class="value" x="207" y="218" text-anchor="middle">Connected</text>
+  </g>
+
+  <text class="caption" x="180" y="345" text-anchor="middle">
+    <tspan x="180" dy="0"><tspan class="strong">No live value</tspan></tspan>
+    <tspan x="180" dy="22">notConnectedText · iconLinkUnlink</tspan>
+  </text>
+
+  <!-- ================= State 2: alarm ================= -->
+  <g>
+    <rect class="card alarm" x="340" y="50" width="240" height="255" rx="12" />
+
+    <rect class="slot" x="346" y="56" width="48" height="243" rx="8" />
+    <!-- iconTriangleWarning -->
+    <g class="glyph glyph-bright" transform="translate(370 178)">
+      <path d="M 0 -18 L 20 14 L -20 14 Z" />
+      <line x1="0" y1="-6" x2="0" y2="3" />
+      <circle cx="0" cy="9" r="1.1" fill="#ffffff" stroke="none" />
+    </g>
+
+    <text class="label" x="487" y="120" text-anchor="middle">MACHINE</text>
+    <text class="value" x="487" y="184" text-anchor="middle">Alarm</text>
+    <text class="value" x="487" y="218" text-anchor="middle">Triggered</text>
+  </g>
+
+  <text class="caption" x="460" y="345" text-anchor="middle">
+    <tspan x="460" dy="0"><tspan class="strong">value ≠ noAlarmValue</tspan></tspan>
+    <tspan x="460" dy="22">alarmColor · iconTriangleWarning</tspan>
+  </text>
+
+  <!-- ================= State 3: running ================= -->
+  <g>
+    <rect class="card ok" x="620" y="50" width="240" height="255" rx="12" />
+
+    <rect class="slot" x="626" y="56" width="48" height="243" rx="8" />
+    <!-- iconCircleCheck -->
+    <g class="glyph glyph-bright" transform="translate(650 178)">
+      <circle cx="0" cy="0" r="18" />
+      <path d="M -9 0 L -3 6 L 9 -7" />
+    </g>
+
+    <text class="label" x="767" y="120" text-anchor="middle">MACHINE</text>
+    <text class="value" x="767" y="200" text-anchor="middle">Running</text>
+  </g>
+
+  <text class="caption" x="740" y="345" text-anchor="middle">
+    <tspan x="740" dy="0"><tspan class="strong">value = noAlarmValue</tspan></tspan>
+    <tspan x="740" dy="22">noAlarmColor · iconCircleCheck</tspan>
+  </text>
+</svg>

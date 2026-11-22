@@ -176,7 +176,7 @@ onUnmounted(() => {
 
 .artboard-box {
   width: 260px;
-  height: 170px;
+  height: 70px;
 }
 
 .telemetry-strip {

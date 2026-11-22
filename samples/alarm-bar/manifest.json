@@ -8,21 +8,18 @@
   "icon": "iconTriangleWarning",
   "entry": "bundle.js",
   "defaultSize": {
-    "width": 160,
-    "height": 170
+    "width": 260,
+    "height": 70
   },
   "defaultProps": {
-    "label": "Counter",
-    "unit": "",
-    "precision": 1,
-    "value": 0,
+    "label": "Machine XYZ",
+    "noAlarmValue": 0,
+    "alarmColor": "#ef4445",
+    "noAlarmColor": "#36966c",
+    "alarmText": "Alarm Triggered",
+    "noAlarmText": "Running",
+    "notConnectedText": "Not Connected",
     "dataPoint": "",
-    "windowSize": 5,
-    "flatThreshold": 0.001,
-    "showDelta": true,
-    "upColor": "#10b981",
-    "downColor": "#ef4444",
-    "flatColor": "#f59e0b",
-    "backgroundColor": ""
+    "defaultbackgroundColor": ""
   }
 }

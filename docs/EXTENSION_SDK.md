@@ -2,7 +2,7 @@
 
 > **Audience:** third-party widget authors building extensions for the Marmot SCADA/HMI canvas.
 > **Status:** Extension SDK v1 — supported in the Designer canvas and the production Viewer.
-> **Reference samples:** [`samples/tank-level`](../samples/tank-level), [`samples/trend-counter`](../samples/trend-counter)
+> **Reference samples:** [`samples/tank-level`](../samples/tank-level), [`samples/trend-counter`](../samples/trend-counter), [`samples/alarm-bar`](../samples/alarm-bar), [`samples/stats-card`](../samples/stats-card)
 > **Scaffolder:** [`packages/create-marmot-widget`](../packages/create-marmot-widget)
 
 ---
@@ -112,8 +112,8 @@ Upload the archive in the Marmot Admin Panel (**Extensions → Upload**), enable
 it, and the widget shows up in the designer palette.
 
 > Prefer to start from an existing reference? Copy `samples/tank-level` (SVG
-> vessel + `<clipPath>`) or `samples/trend-counter` (sliding-window trend
-> computation) and adapt it.
+> vessel + `<clipPath>`), `samples/trend-counter` (sliding-window trend
+> computation) or `samples/stats-card` (historical aggregates) and adapt it.
 
 ---
 
@@ -304,7 +304,146 @@ host helpers. It is imported only by `src/main.ts`, so it never ships in
 > needs a short history (trends, rates, deltas), keep your own sliding window —
 > see `samples/trend-counter`.
 
-### 6.3 Styling & theming
+### 6.3 Historical telemetry
+
+Live values are instantaneous. For min / average / max, trend lines or any
+windowed statistic you want the **history API**, backed by a TimescaleDB
+hypertable and downsampled server-side.
+
+```ts
+const sdk = window.__MARMOT_SDK__
+
+const series = await sdk.history.fetch('ns=2;s=Extruder1.Temperature', {
+  from: sdk.history.getTimeRange(), // follow the dashboard's "Time" selector
+  bucket: 'auto',
+  agg: 'avg',
+})
+```
+
+#### The `history` API
+
+| Member | Signature | Notes |
+| --- | --- | --- |
+| `fetch` | `(dataPointId, options?) => Promise<HistorySeries \| null>` | Direct `GET /api/telemetry/history`. Resolves `null` for an empty id. |
+| `getTimeRange` | `() => string` | The dashboard's current window, e.g. `'1h'`. |
+| `subscribeTimeRange` | `(cb) => () => void` | Fires when the operator changes the Time pill. Returns an unsubscribe function. |
+
+`HistoryQueryOptions`:
+
+| Option | Values | Default |
+| --- | --- | --- |
+| `from` | `'15m' \| '1h' \| '8h' \| '24h' \| '7d'` or an ISO timestamp | dashboard range |
+| `to` | `'now'` or an ISO timestamp | `now` |
+| `bucket` | `'auto' \| 'raw' \| '10s' \| '1m' \| '5m' \| '15m' \| '1h'` | `auto` |
+| `agg` | `'avg' \| 'min' \| 'max' \| 'sum' \| 'count' \| 'first' \| 'last' \| 'delta'` | **`max`** |
+
+#### ⚠️ Two behaviours that surprise everyone
+
+**1. The default aggregation is `max`, not `avg`.** With `bucket: 'auto'` and no
+`agg`, each `value` is the *largest* raw sample in its bucket. Averaging those
+gives a meaningless number — always pass `agg: 'avg'` when you want a mean.
+
+**2. `min` / `max` / `count` are the true extremes, whatever `agg` you choose.**
+The backend derives them from the raw samples inside each bucket:
+
+```sql
+SELECT time_bucket('10s', time) AS bucket,
+       AVG(val_num)   AS val,        -- ← selected by `agg`
+       MIN(val_num)   AS min_val,    -- always the real minimum
+       MAX(val_num)   AS max_val,    -- always the real maximum
+       COUNT(val_num) AS count_val   -- samples in this bucket
+FROM line_telemetry ...
+```
+
+So **one request** gives you an exact min and max *and* (with `agg: 'avg'`) a
+correct weighted mean. There is no need to fan out three queries.
+
+#### `HistoryPoint`
+
+```ts
+interface HistoryPoint {
+  time: string   // ISO bucket start
+  value: number  // the aggregated value selected by `agg`
+  min?: number   // true minimum of the samples in this bucket
+  max?: number   // true maximum of the samples in this bucket
+  count?: number // number of samples in this bucket
+}
+```
+
+`min`, `max` and `count` only exist in **bucketed** mode, and only when a bucket
+holds more than one sample. In `raw` mode — which `bucket: 'auto'` selects for
+windows of 15 minutes or less — each point *is* a single sample and only
+`time`/`value` are set. Always fall back:
+
+```ts
+min = Math.min(min, point.min ?? point.value)
+max = Math.max(max, point.max ?? point.value)
+```
+
+#### Computing a correct weighted average
+
+Buckets can hold different numbers of samples, so weight each one by `count`:
+
+```ts
+let weightedSum = 0
+let samples = 0
+for (const point of series.points) {
+  const weight = point.count ?? 1
+  weightedSum += point.value * weight
+  samples += weight
+}
+const average = samples > 0 ? weightedSum / samples : null
+```
+
+#### Following the dashboard time range
+
+```ts
+const sdk = window.__MARMOT_SDK__
+const dashboardRange = ref(sdk?.history?.getTimeRange() ?? '1h')
+let unsubscribe: (() => void) | undefined
+
+onMounted(() => {
+  unsubscribe = sdk?.history?.subscribeTimeRange((range) => {
+    dashboardRange.value = range // reactive mirror → triggers a re-fetch
+  })
+})
+onUnmounted(() => unsubscribe?.())
+```
+
+Mirroring into a `ref` matters: `getTimeRange()` reads plain module state, so a
+`computed` calling it directly would cache the first value forever.
+
+#### Guard against out-of-order responses
+
+Changing the data point or window starts a new request while the previous one may
+still be in flight. Keep a token and drop stale replies:
+
+```ts
+let requestToken = 0
+
+async function load() {
+  const token = ++requestToken
+  const series = await sdk.history!.fetch(props.dataPoint, { agg: 'avg' })
+  if (token !== requestToken) return // superseded — ignore
+  points.value = series?.points ?? []
+}
+```
+
+#### A note on batching
+
+Marmot's own widgets route through a singleton fetch coordinator
+(`frontend/src/composables/useTelemetryCoordinator.ts`) that debounces mount
+bursts and issues **one** batched request covering every subscribed data point.
+`history.fetch` bypasses it deliberately: a widget may need a different
+aggregation or window than the shared cache holds. If you render several widgets
+for the same data point, cache the result yourself for the lifetime of a
+time-range cycle instead of re-fetching on every minor change.
+
+The complete worked example is [`samples/stats-card`](../samples/stats-card):
+
+![Stats Card widget showing minimum, average and maximum values](./stats-card.svg)
+
+### 6.4 Styling & theming
 
 Two mechanisms, both driven by the artboard's `data-canvas-theme` attribute:
 
@@ -340,7 +479,7 @@ Two mechanisms, both driven by the artboard's `data-canvas-theme` attribute:
 
    Themes: `industrial-dark`, `cleanroom-light`.
 
-### 6.4 SVG tips
+### 6.5 SVG tips
 
 - Give every `<clipPath>` a **unique id** per instance
   (`'clip-' + Math.random().toString(36).slice(2, 9)`) — ids are global in the DOM.
@@ -349,7 +488,7 @@ Two mechanisms, both driven by the artboard's `data-canvas-theme` attribute:
   coordinate matrix. Wrap the clipped content in an **untransformed** `<g>`, or
   express the geometry in unrotated coordinates.
 
-### 6.5 Sizing
+### 6.6 Sizing
 
 The host sizes the wrapper to the component's `width`/`height`. Make your root
 fill it:
@@ -577,6 +716,11 @@ It also runs a small telemetry simulator and passes the result into your widget
 as `telemetryValues`, so `dataPoint`-driven widgets animate without a backend.
 Edit the mock data points and ramp in `src/App.vue`.
 
+The `stats` template swaps that simulator for a **dashboard time-range selector**,
+so you can exercise the historical API (and time-range following) without running
+Postgres — see [§6.3](#63-historical-telemetry). Its workbench installs a mock
+`__MARMOT_SDK__.history` from `src/dev/marmot-sdk-shim.ts`.
+
 > The workbench files are never bundled. `vite.config.ts` only builds
 > `src/index.ts`.
 
@@ -639,13 +783,14 @@ chart         bar-chart   text-label
 
 ## 14. Built-in templates
 
-`create-marmot-widget` ships three starting templates:
+`create-marmot-widget` ships four starting templates:
 
 | Template | What it demonstrates | Default size |
 | --- | --- | --- |
 | `minimal` | Smallest possible widget + config. | 240 × 160 |
 | `counter` | Numeric readout + ▲/▼/◆ trend from a sliding window of live samples. | 260 × 170 |
 | `tank` | SVG vessel with liquid fill clipped to a percentage (`<clipPath>`). | 220 × 320 |
+| `stats` | Historical min / average / max via the `history` bridge, following the dashboard time range. | 260 × 170 |
 
 Reference projects in the repository:
 
@@ -653,6 +798,20 @@ Reference projects in the repository:
   clip ids, clipped fills, colour presets.
 - [`samples/trend-counter`](../samples/trend-counter) — internal history,
   derived state, configurable colour rules.
+- [`samples/alarm-bar`](../samples/alarm-bar) — live-value state machine, plus
+  shared Onyx components read from the bridge.
+- [`samples/stats-card`](../samples/stats-card) — historical aggregates,
+  weighted mean, request-token race guard.
+
+### Widget gallery
+
+`samples/alarm-bar` — the three display states it derives from a live value:
+
+![Alarm Bar widget in its not-connected, alarm and running states](./alarm-bar.svg)
+
+`samples/stats-card` — historical min / average / max over the dashboard window:
+
+![Stats Card widget showing minimum, average and maximum values](./stats-card.svg)
 
 ---
 

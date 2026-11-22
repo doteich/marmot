@@ -25,7 +25,7 @@ Usage
   pnpm create marmot-widget <name> [options]
 
 Options
-  --template <name>    Widget template: minimal | counter | tank   (default: minimal)
+  --template <name>    Widget template: minimal | counter | tank | stats   (default: minimal)
   --category <name>    Category: indicator | chart | layout | annotation | custom
   --name <text>        Display name (default: Title Case of <name>)
   --description <text> Widget description
@@ -42,6 +42,7 @@ Templates
   minimal   Bare-bones widget + config (start from scratch)
   counter   Trend counter: numeric readout with ▲/▼/◆ trend from the last N samples
   tank      Tank gauge: SVG vessel with liquid fill clipped to a percentage
+  stats     Historical stats card: min / average / max over the dashboard time range
 
 Examples
   npm create marmot-widget my-counter --template counter

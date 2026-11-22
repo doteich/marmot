@@ -1,4 +1,4 @@
-import { ref, reactive, computed, type Ref } from 'vue'
+import { ref, reactive, computed, watch, type Ref } from 'vue'
 import type { HistoryPoint, HistoryResponse } from './useHistoricalTelemetry'
 
 // Module-level singleton state for the dashboard data coordinator
@@ -9,6 +9,35 @@ const isLoading = ref(false)
 const lastFetched = ref<Date | null>(null)
 const timeRange = ref<string>('1h') // '15m', '1h', '6h', '8h', '24h', '7d'
 const refreshIntervalSeconds = ref<number>(0) // 0 = off (default in designer)
+
+/**
+ * Subscribers notified whenever the dashboard time range changes.
+ *
+ * Used by the SDK bridge so external widgets can follow the designer's "Time"
+ * selector without reaching into Vue internals.
+ */
+const timeRangeListeners = new Set<(range: string) => void>()
+
+watch(timeRange, (range) => {
+  for (const listener of timeRangeListeners) {
+    try {
+      listener(range)
+    } catch (err) {
+      console.warn('[Coordinator] time-range listener failed:', err)
+    }
+  }
+})
+
+/**
+ * Subscribe to dashboard time-range changes.
+ * @returns an unsubscribe function.
+ */
+export function onTimeRangeChange(callback: (range: string) => void): () => void {
+  timeRangeListeners.add(callback)
+  return () => {
+    timeRangeListeners.delete(callback)
+  }
+}
 
 let batchTimer: ReturnType<typeof setTimeout> | null = null
 let autoRefreshTimer: ReturnType<typeof setInterval> | null = null
@@ -31,6 +60,11 @@ async function executeBatchFetch() {
     params.set('datapointId', activeDatapointIds.join(','))
     params.set('from', timeRange.value)
     params.set('bucket', 'auto')
+    // Request per-bucket AVERAGES. Without this the backend defaults to MAX(),
+    // which is fine for a sparkline but wrong for anything showing a mean.
+    // The backend still returns the true MIN/MAX/COUNT of the raw samples in
+    // each bucket, whatever aggregation `value` uses.
+    params.set('agg', 'avg')
 
     const res = await fetch(`/api/telemetry/history?${params.toString()}`)
     if (res.ok) {

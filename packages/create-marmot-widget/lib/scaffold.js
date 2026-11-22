@@ -63,6 +63,20 @@ const VARIANT_META = {
       backgroundColor: '',
     },
   },
+  stats: {
+    description: 'Historical stats: min / average / max over the dashboard time range',
+    width: 260,
+    height: 170,
+    icon: 'iconCalculator',
+    defaultProps: {
+      label: '',
+      dataPoint: '',
+      unit: '',
+      precision: 1,
+      timeRange: '',
+      backgroundColor: '',
+    },
+  },
 }
 
 /**
