@@ -36,11 +36,21 @@ func (c *CatalogTracker) Track(msg *models.TelemetryMessage) {
 	}
 
 	c.mu.RLock()
-	_, exists := c.datapoints[msg.DataPointId]
+	existing, exists := c.datapoints[msg.DataPointId]
 	c.mu.RUnlock()
 
-	if exists {
+	if exists &&
+		existing.DataPointName == msg.DataPointName &&
+		existing.MachineId == msg.MachineId &&
+		existing.DataType == msg.DataType &&
+		equalStringPtr(existing.Unit, msg.Unit) {
 		return
+	}
+
+	var unitCopy *string
+	if msg.Unit != nil {
+		u := *msg.Unit
+		unitCopy = &u
 	}
 
 	c.mu.Lock()
@@ -49,17 +59,35 @@ func (c *CatalogTracker) Track(msg *models.TelemetryMessage) {
 		DataPointName: msg.DataPointName,
 		MachineId:     msg.MachineId,
 		DataType:      msg.DataType,
-		Unit:          msg.Unit,
+		Unit:          unitCopy,
 	}
 	count := len(c.datapoints)
 	c.mu.Unlock()
 
-	c.logger.Debug("registered new datapoint from MQTT",
-		"id", msg.DataPointId,
-		"name", msg.DataPointName,
-		"machine", msg.MachineId,
-		"total_tracked", count,
-	)
+	if !exists {
+		c.logger.Debug("registered new datapoint from MQTT",
+			"id", msg.DataPointId,
+			"name", msg.DataPointName,
+			"machine", msg.MachineId,
+			"total_tracked", count,
+		)
+	} else {
+		c.logger.Debug("updated datapoint metadata from MQTT",
+			"id", msg.DataPointId,
+			"name", msg.DataPointName,
+			"machine", msg.MachineId,
+		)
+	}
+}
+
+func equalStringPtr(a, b *string) bool {
+	if a == nil && b == nil {
+		return true
+	}
+	if a == nil || b == nil {
+		return false
+	}
+	return *a == *b
 }
 
 // GetAll returns a snapshot list of all tracked datapoints

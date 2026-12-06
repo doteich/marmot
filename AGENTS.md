@@ -104,10 +104,14 @@ Directory: [`backend/cmd/marmot-edge`](file:///C:/Users/meich/Desktop/Developmen
 ```bash
 cd backend
 go run cmd/marmot-edge/main.go
+
+# Run edge WebSocket hub & catalog concurrency tests
+go test -v -race ./internal/edge/...
 ```
 - Listens on `http://127.0.0.1:3001`
-- Exposes WebSocket telemetry tail at `ws://127.0.0.1:3001/ws`
-- Subscribes to MQTT topics (`#` or `line_telemetry/#`) and pushes telemetry messages.
+- Exposes WebSocket telemetry tail at `ws://127.0.0.1:3001/ws` (with per-client `writePump`, 25s/60s Ping/Pong keepalive, slow-client eviction, and atomic Last-Known-Value replay on connect)
+- Exposes diagnostics at `GET /health` (including `connected_clients`, `tracked_datapoints`, `cached_lkv`) and `GET /api/edge/catalog`
+- Subscribes to MQTT topics (`#` or `line_telemetry/#`) and caches/broadcasts live telemetry messages. *(Note: MQTT → TimescaleDB persistence into `line_telemetry` is handled by an external service outside this repository.)*
 
 ### 3.4 Frontend Application
 Directory: [`frontend/`](file:///C:/Users/meich/Desktop/Development/WebDev/canvas-line-viewer/frontend)
@@ -169,16 +173,19 @@ Full developer guide: [`docs/EXTENSION_SDK.md`](file:///C:/Users/meich/Desktop/D
 ### 4.1 Global Extension SDK & Dynamic Module Loading
 Third-party widgets must not bundle duplicate instances of core frameworks (Vue, Chart.js, Onyx icons) because multiple reactive instances break reactivity and inflate bundle size.
 
-1. **Host SDK Bridge:** [`frontend/src/main.ts`](file:///C:/Users/meich/Desktop/Development/WebDev/canvas-line-viewer/frontend/src/main.ts#L18-L34) exposes:
+1. **Host SDK Bridge:** [`frontend/src/main.ts`](file:///C:/Users/meich/Desktop/Development/WebDev/canvas-line-viewer/frontend/src/main.ts#L73-L84) exposes:
    ```ts
    window.__MARMOT_SDK__ = {
      vue: Vue,
      icons: OnyxIcons,
      chartjs: ChartJS,
+     onyx: { OnyxIcon, OnyxBadge, OnyxButton },
+     telemetry: telemetryHelpers,
+     history: historyApi,
    }
    ```
 2. **Import Map:** [`frontend/index.html`](file:///C:/Users/meich/Desktop/Development/WebDev/canvas-line-viewer/frontend/index.html#L15-L21) maps `"vue"` to `/vendor/vue.js`.
-3. **Rollup Externals:** Widget bundlers must externalize `vue` and `chart.js` in `vite.config.ts`:
+3. **Rollup Externals:** Widget bundlers must externalize `vue` in `vite.config.ts` (and read `chartjs`, `onyx`, `icons`, `telemetry`, and `history` from `window.__MARMOT_SDK__` at runtime — do **not** externalize `chart.js` or `sit-onyx`, as they have no browser import map entry):
    ```ts
    rollupOptions: {
      external: ['vue'],
@@ -346,7 +353,7 @@ CREATE INDEX IF NOT EXISTS idx_dashboards_updated_at ON dashboards(updated_at DE
 
 1. ✅ **`docs/EXTENSION_SDK.md`:** Complete third-party developer guide — manifest reference, host prop contracts (`telemetryValues`, `dataPoint`, `backgroundColor`), theme CSS variables (canvas theming is delivered via `data-canvas-theme` CSS variables, not a component prop), the host CSS class library, Vite configuration rationale, packaging/upload workflow, runtime error boundaries, limits, and troubleshooting.
 2. ✅ **Second reference widget:** [`samples/trend-counter`](file:///C:/Users/meich/Desktop/Development/WebDev/canvas-line-viewer/samples/trend-counter) — a numeric readout whose trend (▲/▼/◆) is computed from a sliding window of the last N live samples. Complements `samples/tank-level` (SVG `<clipPath>` geometry) by demonstrating internal derived state.
-3. ✅ **Scaffolder CLI:** [`packages/create-marmot-widget`](file:///C:/Users/meich/Desktop/Development/WebDev/canvas-line-viewer/packages/create-marmot-widget) — `npm create marmot-widget <name>` with three templates (`minimal`, `counter`, `tank`), pre-configured Vite lib-mode externals, CSS-in-JS injection, manifest generation, dev workbench, and a cross-platform packaging script.
+3. ✅ **Scaffolder CLI:** [`packages/create-marmot-widget`](file:///C:/Users/meich/Desktop/Development/WebDev/canvas-line-viewer/packages/create-marmot-widget) — `npm create marmot-widget <name>` with four templates (`minimal`, `counter`, `tank`, `stats`), pre-configured Vite lib-mode externals, CSS-in-JS injection, manifest generation, dev workbench, and a cross-platform packaging script.
 4. ⬜ **Shared Types Package (`@marmot/widget-sdk`):** Optional; a standalone types package publishing the widget/config prop interfaces. Not yet implemented.
 
 ---
@@ -393,3 +400,57 @@ flowchart TD
     style H fill:#8b5cf6,stroke:#a78bfa,stroke-width:2px,color:#fff
     style I fill:#06b6d4,stroke:#22d3ee,stroke-width:2px,color:#fff
 ```
+
+---
+
+## 7. Architecture & Code Quality Validation Report (Updated: 2026-12-06)
+
+> **Scope:** Full-repository evaluation focused on Marmot's three core product goals: **extensibility (custom widgets)**, **ease of use for non-technical users**, and **machine data reliability (live & historical)**.  
+> **External System Boundary:** Ingestion from MQTT into the TimescaleDB `line_telemetry` hypertable is handled by an external service outside this repository. All Marmot changes must keep the existing `line_telemetry` schema intact.
+
+### 7.1 Maturity Scorecard
+
+| Area | Rating | Current Status |
+|---|---|---|
+| **Overall Architecture** | **B** | Clean Edge-to-Cloud split (Go + TimescaleDB + MinIO + Vue 3); external MQTT → TimescaleDB writer cleanly decouples ingestion. Missing server-side dashboard persistence (`/api/dashboards`). |
+| **Machine Data (Live & History)** | **C+** | **Improved (was C-):** `marmot-edge` WebSocket keepalive, write serialization, slow-client eviction, LKV replay, and catalog metadata updates are now implemented (`P0.1`). Historical `BarChart` math, `4h`/`8h` intervals, `ViewerView` auto-refresh, and OPC UA `quality` handling remain open (`P0.2`). |
+| **Ease of Use (Non-Tech Users)** | **C+** | Strong visual SVG shape-grouping picker and approachable rule UI, but refreshing `/designer` loses unsaved dashboards, `/viewer/:id` lacks fit-to-screen scaling, live data is hidden behind Test Mode by default, and Undo/Redo/Snap/Duplicate are missing (`P0.3–P0.5`). |
+| **Extensibility (Custom Widgets)** | **B+** | Thoughtful shared-Vue ESM micro-frontend model, Zero-CSS inspector contract, and zero-dep CLI scaffolder; held back by `<script type="importmap">` placement, per-widget runtime error boundary gaps, host/sample styling drift, and `package.mjs` shell-out issues (`P1`). |
+| **Code Quality & Security** | **C** | Clean, readable Go and Vue 3/TS code, but backend exits `0` without `.env`, endpoints lack auth/RBAC, SVG sanitizer has XSS gaps (`<foreignObject>`, `javascript:`, pre-upload `v-html`), and frontend has no automated test suite (`P0.0`, `P1/P2`). |
+
+### 7.2 Completed Since Initial Evaluation
+
+- ✅ **P0.1 — `marmot-edge` WebSocket Stability & Last-Known-Value (LKV) Cache**
+  - `backend/internal/edge/hub.go`: Replaced direct socket broadcasts with per-client `Client` + buffered `send` channel (`256`) and dedicated `writePump`/`readPump` goroutines; added `25s` Ping / `60s` Pong heartbeat (fixes 60s idle disconnect loop and concurrent-write races), non-blocking slow-client eviction, defensive `bytes.Clone`, atomic LKV snapshot replay on connect (capped at `50,000` keys), and `Hub.Close()`.
+  - `backend/internal/edge/mqtt.go`: Always publishes incoming MQTT telemetry to `Hub.Publish` even when `ClientCount() == 0` so LKV stays warm for Report-By-Exception tags.
+  - `backend/internal/edge/catalog.go`: `CatalogTracker.Track` now updates metadata when `DataPointName`, `MachineId`, `DataType`, or `Unit` changes.
+  - `backend/cmd/marmot-edge/main.go`: Calls `hub.Close()` during graceful shutdown and exposes `cached_lkv` in `GET /health`.
+  - `backend/internal/edge/hub_test.go`: Added unit and race-detector test suite (`go test -v -race ./internal/edge/...`). *(Pending local execution in a Go 1.27 environment with module cache access.)*
+
+### 7.3 Remaining Open Findings & Prioritized Backlog
+
+#### P0 — Core Reliability & Usability Blockers
+1. **P0.0 — Config, Startup & Multi-Site Hygiene**
+   - `backend/main.go:27-32, 159` & `backend/cmd/marmot-edge/main.go:111`: Remove `os.Exit(0)` when `.env` is missing (blocks Docker/CI and `go test`), and make bind address/port configurable (`0.0.0.0`).
+   - Align default `SITE_ID` (`factory-edge-01` vs `plant-edge-01` in `cmd/marmot-edge/main.go:52`), default `wsUrl` (`ws://localhost:3001/ws` instead of Mosquitto's `:9002` in `backend/timeseries.go:160` & `AdminView.vue:39`), and MinIO bucket initialization (`extensions` vs `plugins` in `docker-compose.yml:51`).
+   - Key `edge_datapoints` by `(site_id, datapoint_id)` (`backend/timeseries.go:44-52, 249-260`) so multiple sites with matching PLC node IDs do not collide.
+2. **P0.2 — Historical Query Correctness, Live Tail & Quality**
+   - `backend/telemetry_history.go`: Support `4h` and `8h` intervals in `bucketToInterval()` (used by `BarChartConfig.vue`); fix `raw` `LIMIT 3000` to keep the *newest* 3,000 samples (`ORDER BY time DESC LIMIT 3000` wrapped in `ASC`); batch queries with `WHERE datapoint_id = ANY($1)`; return HTTP `500` on query errors; always emit `count`/`min`/`max` for bucketed rows.
+   - `frontend/src/components/widgets/BarChartWidget.vue`: Query its own `bucket`/`agg` directly via `fetchTelemetryHistory` instead of summing/averaging `useTelemetryCoordinator`'s pre-bucketed `1h`/`10s` averages.
+   - `frontend/src/composables/useTelemetryCoordinator.ts`: Add `onRefresh` hook (and expose `window.__MARMOT_SDK__.history.subscribeRefresh`) so custom historical widgets (`stats-card`) refresh alongside built-ins.
+   - `frontend/src/components/widgets/TrendChartWidget.vue`: Accumulate a bounded live tail between historical polls instead of overwriting a single point.
+   - `frontend/src/composables/useTelemetry.ts`: Retain OPC UA `quality` and `timestamp` alongside `telemetryState` (e.g., `telemetryMeta`) so widgets can flag `Bad`/`Uncertain` or stale tags.
+3. **P0.3 — PostgreSQL Dashboard Persistence & Lifecycle**
+   - Implement `dashboards` table and CRUD REST endpoints (`backend/dashboards.go`), route `/designer/:id?`, auto-hydrate on refresh (preventing lost edits), add `isDirty` + `beforeunload` warning + `Ctrl+S`, and add `DashboardLibraryModal.vue` (`Ctrl+O`).
+4. **P0.4 — Production Viewer (`ViewerView.vue`)**
+   - Fetch `/api/dashboards/:id` from backend, add `ResizeObserver` Fit-to-Screen / 100% / Fill scaling, enable historical auto-refresh (`configureAutoRefresh`), clean up timers/WebSocket in `onUnmounted`, and implement `?kiosk=true` + autohide control pill.
+5. **P0.5 — Non-Tech Designer UX Essentials**
+   - Surface a top-level **Live Data ON/OFF** header toggle (default ON), extract a shared searchable `<DataPointSelect>` with automatic `unit`/`title` fill (eliminating redundant `/api/datapoints` fetches per widget click), add Undo/Redo, Duplicate (`Ctrl+D`), Delete key, `Moveable` grid/element snapping, viewport-centered drops, editable component names, and `CSS.escape(elId)` in `SvgMachineWidget.vue:73,131,169`.
+
+#### P1 — Extensibility & SDK Hardening
+- **Host Integration:** Move `<script type="importmap">` to the top of `<head>` (`frontend/index.html:15-21`); add a per-widget `<WidgetErrorBoundary>` wrapper in `DesignerCanvas.vue` and `ViewerView.vue`; fix `WidgetErrorFallback` VNode registration (`useExtensionManager.ts:131-135`) and `WidgetErrorConfig.vue:3` (`component` vs `element` prop); clean up `<style data-extension="<id>">` on re-upload/disable/delete and update `target.updatedAt` in `toggleExtension`; add `border-radius: 8px` to `.widget-card` and fix light-mode `.color-btn.active` in `frontend/src/assets/main.css`.
+- **SDK Templates & Samples:** Align `backgroundColor` (`'glass' | 'solid' | <hex>`) across built-ins and SDK templates; ship complete `marmot-sdk.d.ts` and `marmot-sdk-shim.ts` (using `reactive({})` in-place mutation to match host) in `packages/create-marmot-widget/templates/base/`; replace PowerShell/`zip` shell-outs in `scripts/package.mjs` (and `samples/tank-level`) with pure Node `node:zlib` (fixes Windows command injection & missing `zip` in Linux containers); fix `create-marmot-widget` reserved-ID check, digit-leading CSS selectors, and single-quote escaping in `App.vue`; fix `samples/alarm-bar` (`Component` type import, `null` → green bug, broken workbench) and `samples/tank-level` (disconnected workbench telemetry, missing manual value control).
+
+#### P2 — Security, Diagnostics & Maintainability
+- **SVG Security:** Strip `<foreignObject>`, `javascript:` URLs in `href`/`xlink:href`, and SMIL `<set>`/`<animate>` in `backend/svg_sanitizer.go`; sanitize or avoid raw `v-html` preview before upload in `SvgUploadModal.vue:141`.
+- **Upload & API Hardening:** Wrap zip entry reads in `io.LimitReader(rc, MaxUncompressedBytes+1)` (`backend/extensions.go:285,313`) to prevent header-spoofed zip bombs; fix always-healthy MinIO check and hardcoded `Online` site badges in `AdminView.vue:165-171, 496`; consolidate remaining Chi handlers into Huma OpenAPI for complete `/docs`; gate mutating/upload endpoints behind OIDC JWT/RBAC middleware (Phase 3); clean up `.gitignore` (`*.md*`), committed `samples/tank-level/tank-level-1.0.0.zip`, and dual lockfiles in `samples/alarm-bar/`.

@@ -61,20 +61,15 @@ func NewMqttSubscriber(brokerURL, clientID, topic string, hub *Hub, tracker *Cat
 func (s *MqttSubscriber) handleMessage(_ mqtt.Client, msg mqtt.Message) {
 	payload := msg.Payload()
 
-	// 1. Parse JSON to register distinct datapoint in catalog tracker
+	// 1. Parse JSON to register/update distinct datapoint in catalog tracker
 	var telemetry models.TelemetryMessage
 	if err := json.Unmarshal(payload, &telemetry); err == nil && telemetry.DataPointId != "" {
 		s.tracker.Track(&telemetry)
 	}
 
-	// 2. DROP WHEN NO CLIENTS:
-	// If no WebSocket clients are connected, do not waste CPU or memory buffering
-	if s.hub.ClientCount() == 0 {
-		return
-	}
-
-	// 3. Broadcast raw JSON to all active WebSocket clients
-	s.hub.Broadcast(payload)
+	// 2. Always publish to Hub so the Last-Known-Value (LKV) cache stays warm
+	// even when 0 WebSocket clients are currently connected.
+	s.hub.Publish(telemetry.DataPointId, payload)
 }
 
 func (s *MqttSubscriber) Close() {

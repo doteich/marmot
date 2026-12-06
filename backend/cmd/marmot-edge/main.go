@@ -98,6 +98,7 @@ func main() {
 			"site_id":            siteID,
 			"connected_clients":  hub.ClientCount(),
 			"tracked_datapoints": tracker.Count(),
+			"cached_lkv":         hub.LKVCount(),
 			"broker":             brokerURL,
 		})
 	})
@@ -126,6 +127,7 @@ func main() {
 
 	logger.Info("shutting down Marmot Edge gateway...")
 	cancel()
+	hub.Close()
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer shutdownCancel()
 	_ = server.Shutdown(shutdownCtx)
