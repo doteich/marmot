@@ -122,3 +122,32 @@ export interface DataPoint {
   dataType: string
   unit?: string
 }
+
+/**
+ * Lightweight dashboard projection returned by `GET /api/dashboards`.
+ * Everything except the (potentially large) component array — used by the
+ * dashboard library list, where the config blob is never needed.
+ */
+export interface DashboardSummary {
+  id: string
+  name: string
+  description: string
+  siteId: string
+  theme: string
+  width: number
+  height: number
+  backgroundColor: string
+  version: number
+  createdBy: string
+  updatedBy: string
+  createdAt: string
+  updatedAt: string
+}
+
+/**
+ * Complete dashboard document returned by `GET /api/dashboards/{id}` (and by
+ * create / update / duplicate). `config` is the component array.
+ */
+export interface DashboardFull extends DashboardSummary {
+  config: DashboardComponent[]
+}

@@ -1,4 +1,4 @@
-import { reactive, ref, computed } from 'vue'
+import { reactive, ref, computed, watch } from 'vue'
 import type { DashboardConfig, DashboardComponent, DataPoint, ComponentType, SvgBinding, CanvasTheme } from '@/types/dashboard'
 import { getWidgetManifest } from '@/components/widgets/registry'
 
@@ -29,6 +29,75 @@ const pan = reactive({ x: 100, y: 60 })
 const availableDataPoints = ref<DataPoint[]>([])
 const isPickerActive = ref(false)
 const isPreviewMode = ref(false)
+
+/* -------------------------------------------------------------------------- */
+/* Persistence state                                                          */
+/* -------------------------------------------------------------------------- */
+
+/** True when the canvas differs from the last saved / loaded server document. */
+const isDirty = ref(false)
+
+/**
+ * Server id of the loaded dashboard, or `null` for a canvas that has never been
+ * saved. A null id routes Ctrl+S to the Save-As dialog instead of a PUT.
+ */
+const savedDashboardId = ref<string | null>(null)
+
+// Set while a document is being loaded, so the watchers below don't flag the
+// freshly-loaded canvas as an unsaved edit.
+let suppressDirtyTracking = false
+
+function markDirty() {
+  if (suppressDirtyTracking) return
+  isDirty.value = true
+}
+
+function markClean() {
+  isDirty.value = false
+}
+
+// Field-level watchers cover the properties edited directly from the header
+// (name input, resolution selector, site selector) without every caller having
+// to remember markDirty(). `flush: 'sync'` matters: it lets loadIntoDesigner()
+// suppress the callback while it is assigning.
+watch(
+  () => [
+    dashboard.name,
+    dashboard.width,
+    dashboard.height,
+    dashboard.theme,
+    dashboard.backgroundColor,
+    dashboard.siteId,
+    dashboard.description,
+  ],
+  () => markDirty(),
+  { flush: 'sync' },
+)
+
+/**
+ * Replace the whole canvas with a dashboard loaded from the server.
+ * Deep-copies so the designer never mutates the API response object, and
+ * suppresses dirty tracking so the loaded document counts as clean.
+ */
+function loadIntoDesigner(config: DashboardConfig) {
+  suppressDirtyTracking = true
+  try {
+    Object.assign(dashboard, JSON.parse(JSON.stringify(config)))
+  } finally {
+    suppressDirtyTracking = false
+  }
+  selectedComponentId.value = null
+  activeBindingIndex.value = null
+  groupAddingIndex.value = null
+  savedDashboardId.value = config.id
+  markClean()
+}
+
+/** Record that the in-memory canvas now corresponds to a stored document. */
+function markPersisted(id: string) {
+  savedDashboardId.value = id
+  markClean()
+}
 
 export interface GroupedDataPointCategory {
   machineId: string
@@ -124,6 +193,7 @@ export function useDesigner() {
 
     dashboard.components.push(newComponent)
     selectedComponentId.value = id
+    markDirty()
     return newComponent
   }
 
@@ -134,6 +204,7 @@ export function useDesigner() {
       const updatedProps = updates.props ? { ...existing.props, ...updates.props } : existing.props
       Object.assign(existing, updates, { props: updatedProps })
       dashboard.updatedAt = new Date().toISOString()
+      markDirty()
     }
   }
 
@@ -144,6 +215,7 @@ export function useDesigner() {
       if (selectedComponentId.value === id) {
         selectedComponentId.value = null
       }
+      markDirty()
     }
   }
 
@@ -153,6 +225,7 @@ export function useDesigner() {
     const maxZ = dashboard.components.reduce((max, c) => Math.max(max, c.zIndex || 1), 1)
     comp.zIndex = maxZ + 1
     dashboard.updatedAt = new Date().toISOString()
+    markDirty()
   }
 
   function sendToBack(id: string) {
@@ -170,6 +243,7 @@ export function useDesigner() {
       comp.zIndex = 1
     }
     dashboard.updatedAt = new Date().toISOString()
+    markDirty()
   }
 
   function bringForward(id: string) {
@@ -177,6 +251,7 @@ export function useDesigner() {
     if (!comp) return
     comp.zIndex = (comp.zIndex || 1) + 1
     dashboard.updatedAt = new Date().toISOString()
+    markDirty()
   }
 
   function sendBackward(id: string) {
@@ -184,6 +259,7 @@ export function useDesigner() {
     if (!comp) return
     comp.zIndex = Math.max(1, (comp.zIndex || 1) - 1)
     dashboard.updatedAt = new Date().toISOString()
+    markDirty()
   }
 
   function setZoom(newZoom: number) {
@@ -399,6 +475,10 @@ export function useDesigner() {
       Object.assign(dashboard, parsed)
       selectedComponentId.value = null
       activeBindingIndex.value = null
+      // An imported file is treated as a new, unsaved document: it may reference
+      // an id that no longer exists on the server, so Ctrl+S should Save-As.
+      savedDashboardId.value = null
+      markDirty()
     } catch (e) {
       console.error('Invalid dashboard JSON', e)
     }
@@ -422,6 +502,9 @@ export function useDesigner() {
     selectedComponentId.value = null
     activeBindingIndex.value = null
     groupAddingIndex.value = null
+    // A fresh empty template is not yet stored, but there is nothing to lose.
+    savedDashboardId.value = null
+    markClean()
   }
 
   return {
@@ -440,6 +523,8 @@ export function useDesigner() {
     activeSite,
     isPickerActive,
     isPreviewMode,
+    isDirty,
+    savedDashboardId,
     selectComponent,
     setActiveBindingIndex,
     setGroupAddingIndex,
@@ -464,5 +549,9 @@ export function useDesigner() {
     resetDashboard,
     exportJson,
     importJson,
+    markClean,
+    markDirty,
+    markPersisted,
+    loadIntoDesigner,
   }
 }

@@ -231,6 +231,45 @@ Third-party widgets must not bundle duplicate instances of core frameworks (Vue,
   - `.widget-solid`: Opaque industrial surfaces.
   - Custom user overrides via `props.backgroundColor`.
 
+### 4.7 Dashboard Config Contract (Envelope vs. Props)
+
+The `dashboards.config` JSONB column stores a **component array**. The backend
+deliberately enforces only a fixed *envelope* and leaves widget configuration
+free-form, so a new built-in widget, a new prop, or a third-party extension
+never requires a backend change.
+
+```jsonc
+[
+  {
+    // Fixed envelope — validated by validateConfigArray() in backend/dashboards.go
+    "id":     "gauge-1732890123456",   // non-empty; how the picker/registry targets it
+    "type":   "gauge",                 // non-empty; registry key, may be an extension id
+    "name":   "Extruder Temp",
+    "x": 1050, "y": 180,
+    "width":  260,                     // must be > 0
+    "height": 260,                     // must be > 0
+    "rotation": 0,
+    "zIndex": 2,
+    // Free-form — NEVER validated by the backend
+    "props": { "min": 0, "max": 120, "unit": "°C", "dataPoint": "ns=2;s=…" }
+  }
+]
+```
+
+- **Validation is structural only.** Rejected: a non-array `config`, non-object
+  or `null` elements, blank `id`/`type`, and non-positive `width`/`height`.
+  These are the failure modes that would otherwise surface only as a broken
+  canvas (untargetable element, unresolvable type, invisible zero-size widget).
+- **`props` is intentionally opaque.** It is the extension contract, owned by
+  each widget's `manifest.json#defaultProps` and its `*Config.vue` inspector.
+  Do **not** add a Go struct mirroring `DashboardComponent.props` — that would
+  tax every widget author with a backend release.
+- **`type` is not restricted to a known list.** External extensions (`tank-level`,
+  `stats-card`, …) are valid type values.
+- The frontend `DashboardConfig`/`DashboardComponent` types in
+  [`frontend/src/types/dashboard.ts`](file:///C:/Users/meich/Desktop/Development/WebDev/canvas-line-viewer/frontend/src/types/dashboard.ts)
+  are the source of truth for the shape.
+
 ---
 
 ## 5. Complete Production Rollout Roadmap (Incorporated from plan.md)

@@ -98,6 +98,12 @@ func main() {
 		Logger.Warn("could not ensure extensions table", "error", err)
 	}
 
+	// Initialize dashboards table. Must run after InitEdgeDatapointsTable,
+	// because its site_id foreign key references the sites table.
+	if err := InitDashboardsTable(ctx); err != nil {
+		Logger.Warn("could not ensure dashboards table", "error", err)
+	}
+
 	router := chi.NewRouter()
 	router.Use(cors.Handler(cors.Options{
 		AllowedOrigins:   []string{"https://*", "http://*"},
@@ -133,6 +139,14 @@ func main() {
 	router.Get("/api/extensions/{id}/bundle", GetExtensionBundleHandler)
 	router.Delete("/api/extensions/{id}", DeleteExtensionHandler)
 	router.Patch("/api/extensions/{id}/toggle", ToggleExtensionHandler)
+
+	// Register Dashboard Persistence Endpoints
+	router.Get("/api/dashboards", ListDashboardsHandler)
+	router.Post("/api/dashboards", CreateDashboardHandler)
+	router.Get("/api/dashboards/{id}", GetDashboardHandler)
+	router.Put("/api/dashboards/{id}", UpdateDashboardHandler)
+	router.Delete("/api/dashboards/{id}", DeleteDashboardHandler)
+	router.Post("/api/dashboards/{id}/duplicate", DuplicateDashboardHandler)
 
 	api := humachi.New(router, huma.DefaultConfig("marmot", "0.0.1"))
 

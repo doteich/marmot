@@ -19,10 +19,16 @@ import {
   iconSettings,
   iconUser,
   iconCheck,
+  iconFolder,
+  iconArchive,
 } from '@sit-onyx/icons'
 import { useDesigner } from '@/composables/useDesigner'
 import { useTheme } from '@/composables/useTheme'
 import { useTelemetryCoordinator } from '@/composables/useTelemetryCoordinator'
+import { useDashboards, toDashboardConfig, toWritePayload } from '@/composables/useDashboards'
+import DashboardLibraryModal from './DashboardLibraryModal.vue'
+import SaveDashboardModal from './SaveDashboardModal.vue'
+import type { DashboardConfig, DashboardSummary } from '@/types/dashboard'
 
 const router = useRouter()
 
@@ -39,7 +45,23 @@ const {
   exportJson,
   importJson,
   resetDashboard,
+  isDirty,
+  savedDashboardId,
+  markPersisted,
+  loadIntoDesigner,
 } = useDesigner()
+
+const {
+  dashboards,
+  isLoading: isDashboardLoading,
+  error: dashboardError,
+  fetchDashboards,
+  getDashboard,
+  createDashboard,
+  updateDashboard,
+  deleteDashboard,
+  duplicateDashboard,
+} = useDashboards()
 
 const { isDark, toggleTheme } = useTheme()
 
@@ -70,12 +92,67 @@ function handleDocumentClick(e: MouseEvent) {
   }
 }
 
+function handleKeyDown(e: KeyboardEvent) {
+  if (!(e.ctrlKey || e.metaKey)) return
+  const key = e.key.toLowerCase()
+  if (key === 's') {
+    e.preventDefault()
+    void handleSave()
+  } else if (key === 'o') {
+    e.preventDefault()
+    void openDashboardLibrary()
+  }
+}
+
+/**
+ * Load the dashboard list, and offer a one-time migration of a legacy
+ * localStorage dashboard when the server library is still empty.
+ */
+async function initDashboardList() {
+  let list: DashboardSummary[] = []
+  try {
+    list = await fetchDashboards()
+  } catch {
+    return // the error is surfaced in the library modal
+  }
+  if (list.length > 0) return
+
+  const legacy = localStorage.getItem('marmot-active-dashboard')
+  if (!legacy) return
+
+  const shouldImport = confirm(
+    'A dashboard was found in this browser’s local storage.\n\n' +
+      'Import it into the dashboard library?',
+  )
+  if (!shouldImport) return
+
+  try {
+    const parsed = JSON.parse(legacy) as DashboardConfig
+    await createDashboard({
+      name: parsed.name || 'Imported Dashboard',
+      description: parsed.description ?? '',
+      siteId: parsed.siteId ?? '',
+      theme: parsed.theme,
+      width: parsed.width,
+      height: parsed.height,
+      backgroundColor: parsed.backgroundColor,
+      config: parsed.components ?? [],
+    })
+    localStorage.removeItem('marmot-active-dashboard')
+  } catch (e) {
+    console.warn('[DesignerHeader] Legacy dashboard import failed', e)
+  }
+}
+
 onMounted(() => {
   document.addEventListener('click', handleDocumentClick)
+  document.addEventListener('keydown', handleKeyDown)
+  void initDashboardList()
 })
 
 onUnmounted(() => {
   document.removeEventListener('click', handleDocumentClick)
+  document.removeEventListener('keydown', handleKeyDown)
 })
 
 // Auto-refresh configuration in preview/test mode
@@ -83,13 +160,8 @@ watch(isPreviewMode, (preview) => {
   configureAutoRefresh(preview ? 10 : 0)
 })
 
-function handleSave() {
+function handleExportJson() {
   const json = exportJson()
-  try {
-    localStorage.setItem('marmot-active-dashboard', json)
-  } catch (e) {
-    console.warn('Could not cache dashboard in localStorage', e)
-  }
   const blob = new Blob([json], { type: 'application/json' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
@@ -97,6 +169,146 @@ function handleSave() {
   a.download = `${dashboard.name.toLowerCase().replace(/\s+/g, '-')}.json`
   a.click()
   URL.revokeObjectURL(url)
+  closeMenu()
+}
+
+/* -------------------------------------------------------------------------- */
+/* Dashboard persistence                                                      */
+/* -------------------------------------------------------------------------- */
+
+const showDashboardLibrary = ref(false)
+const showSaveModal = ref(false)
+const saveMode = ref<'create' | 'update'>('create')
+const isSaving = ref(false)
+const saveError = ref('')
+
+function openSaveModal(mode: 'create' | 'update') {
+  saveMode.value = mode
+  saveError.value = ''
+  showSaveModal.value = true
+  closeMenu()
+}
+
+/** PUT the current canvas to the server. Returns true on success. */
+async function persistCurrent(): Promise<boolean> {
+  if (!savedDashboardId.value) return false
+
+  isSaving.value = true
+  saveError.value = ''
+  try {
+    const updated = await updateDashboard(savedDashboardId.value, toWritePayload(dashboard))
+    dashboard.updatedAt = updated.updatedAt
+    markPersisted(updated.id)
+    return true
+  } catch (e: unknown) {
+    saveError.value = e instanceof Error ? e.message : String(e)
+    return false
+  } finally {
+    isSaving.value = false
+  }
+}
+
+/** Ctrl+S / "Save Dashboard": quick-save when possible, otherwise Save-As. */
+async function handleSave() {
+  if (isSaving.value) return
+  if (!savedDashboardId.value) {
+    openSaveModal('create')
+    return
+  }
+  const ok = await persistCurrent()
+  if (!ok) {
+    // Surface the failure (e.g. unknown site) in the dialog.
+    saveMode.value = 'update'
+    showSaveModal.value = true
+  }
+}
+
+async function handleSaveModalSubmit(payload: {
+  name: string
+  description: string
+  siteId: string
+}) {
+  isSaving.value = true
+  saveError.value = ''
+
+  // The modal owns name/description/siteId; everything else comes from the canvas.
+  const body = {
+    ...toWritePayload(dashboard),
+    name: payload.name,
+    description: payload.description,
+    siteId: payload.siteId,
+  }
+
+  try {
+    if (saveMode.value === 'create') {
+      const created = await createDashboard(body)
+      dashboard.id = created.id
+      dashboard.name = created.name
+      dashboard.description = created.description || undefined
+      dashboard.siteId = created.siteId || undefined
+      dashboard.createdAt = created.createdAt
+      dashboard.updatedAt = created.updatedAt
+      markPersisted(created.id)
+    } else {
+      if (!savedDashboardId.value) return
+      const updated = await updateDashboard(savedDashboardId.value, body)
+      dashboard.name = updated.name
+      dashboard.description = updated.description || undefined
+      dashboard.siteId = updated.siteId || undefined
+      dashboard.updatedAt = updated.updatedAt
+      markPersisted(updated.id)
+    }
+    showSaveModal.value = false
+  } catch (e: unknown) {
+    saveError.value = e instanceof Error ? e.message : String(e)
+  } finally {
+    isSaving.value = false
+  }
+}
+
+/* -------------------------------------------------------------------------- */
+/* Dashboard library                                                          */
+/* -------------------------------------------------------------------------- */
+
+async function openDashboardLibrary() {
+  closeMenu()
+  showDashboardLibrary.value = true
+  try {
+    await fetchDashboards()
+  } catch {
+    // dashboardError is rendered inside the modal
+  }
+}
+
+async function handleLibraryOpen(id: string) {
+  try {
+    const full = await getDashboard(id)
+    loadIntoDesigner(toDashboardConfig(full))
+    showDashboardLibrary.value = false
+  } catch {
+    // dashboardError is rendered inside the modal
+  }
+}
+
+function handleLibraryViewer(id: string) {
+  const resolved = router.resolve(`/viewer/${id}`)
+  window.open(resolved.href, '_blank')
+}
+
+async function handleLibraryDuplicate(id: string) {
+  try {
+    await duplicateDashboard(id)
+  } catch {
+    // dashboardError is rendered inside the modal
+  }
+}
+
+async function handleLibraryDelete(id: string) {
+  try {
+    await deleteDashboard(id)
+  } catch {
+    // dashboardError is rendered inside the modal
+  }
 }
 
 function handleNewDashboard() {
@@ -135,15 +347,29 @@ function toggleTestMode() {
   closeMenu()
 }
 
-function openInViewer() {
+async function openInViewer() {
+  closeMenu()
+
+  // The viewer always reads from the server, so persist pending edits first.
+  if (!savedDashboardId.value) {
+    openSaveModal('create')
+    return
+  }
+  if (isDirty.value && !(await persistCurrent())) {
+    openSaveModal('update')
+    return
+  }
+
+  // Stopgap until the viewer fetches from /api/dashboards (Milestone B): hand
+  // the current document over via localStorage so `/viewer/<id>` renders it now.
   try {
     localStorage.setItem('marmot-active-dashboard', exportJson())
   } catch (e) {
-    console.warn('Could not sync dashboard to localStorage for viewer', e)
+    console.warn('Could not hand the dashboard to the viewer via localStorage', e)
   }
-  const resolved = router.resolve(`/viewer/${dashboard.id}`)
+
+  const resolved = router.resolve(`/viewer/${savedDashboardId.value}`)
   window.open(resolved.href, '_blank')
-  closeMenu()
 }
 
 function handleResolutionChange(e: Event) {
@@ -201,8 +427,34 @@ function handleResolutionChange(e: Event) {
             </div>
           </button>
 
-          <button class="menu-item" @click="() => { handleSave(); closeMenu(); }">
+          <button class="menu-item" @click="openDashboardLibrary">
+            <OnyxIcon :icon="iconFolder" class="menu-item-icon" />
+            <div class="menu-item-body">
+              <span class="menu-item-title">Open Dashboard…</span>
+              <span class="menu-item-desc">Browse the saved dashboard library · Ctrl+O</span>
+            </div>
+          </button>
+
+          <button class="menu-item" @click="() => openSaveModal('create')">
             <OnyxIcon :icon="iconDownload" class="menu-item-icon" />
+            <div class="menu-item-body">
+              <span class="menu-item-title">Save As…</span>
+              <span class="menu-item-desc">Store this canvas as a new dashboard</span>
+            </div>
+          </button>
+
+          <button class="menu-item" @click="() => openSaveModal('update')">
+            <OnyxIcon :icon="iconSettings" class="menu-item-icon" />
+            <div class="menu-item-body">
+              <span class="menu-item-title">Dashboard Settings…</span>
+              <span class="menu-item-desc">Rename, change plant or description</span>
+            </div>
+          </button>
+
+          <div class="menu-separator"></div>
+
+          <button class="menu-item" @click="handleExportJson">
+            <OnyxIcon :icon="iconArchive" class="menu-item-icon" />
             <div class="menu-item-body">
               <span class="menu-item-title">Export JSON</span>
               <span class="menu-item-desc">Download dashboard definition</span>
@@ -237,6 +489,11 @@ function handleResolutionChange(e: Event) {
           placeholder="Dashboard Name"
           title="Click to rename dashboard"
         />
+        <span
+          v-if="isDirty"
+          class="dirty-dot"
+          title="Unsaved changes — press Ctrl+S to save"
+        ></span>
       </div>
     </div>
 
@@ -420,6 +677,35 @@ function handleResolutionChange(e: Event) {
       </div>
     </div>
   </header>
+
+  <!-- Dashboard persistence dialogs -->
+  <DashboardLibraryModal
+    v-if="showDashboardLibrary"
+    :dashboards="dashboards"
+    :sites="availableSites"
+    :is-loading="isDashboardLoading"
+    :error-message="dashboardError || ''"
+    @close="showDashboardLibrary = false"
+    @open="handleLibraryOpen"
+    @view="handleLibraryViewer"
+    @duplicate="handleLibraryDuplicate"
+    @delete="handleLibraryDelete"
+  />
+
+  <SaveDashboardModal
+    v-if="showSaveModal"
+    :mode="saveMode"
+    :initial-name="dashboard.name"
+    :initial-description="dashboard.description || ''"
+    :initial-site-id="dashboard.siteId || ''"
+    :sites="availableSites"
+    :width="dashboard.width"
+    :height="dashboard.height"
+    :is-saving="isSaving"
+    :error-message="saveError"
+    @close="showSaveModal = false"
+    @save="handleSaveModalSubmit"
+  />
 </template>
 
 <style scoped>
@@ -667,6 +953,17 @@ function handleResolutionChange(e: Event) {
 .document-name-wrapper {
   display: flex;
   align-items: center;
+  gap: 6px;
+}
+
+/* Unsaved-changes indicator next to the dashboard name. */
+.dirty-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #f59e0b;
+  box-shadow: 0 0 6px rgba(245, 158, 11, 0.8);
+  flex-shrink: 0;
 }
 
 .dashboard-name-input {

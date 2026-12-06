@@ -20,6 +20,68 @@ import (
 // What it optimizes:
 //  1. Sets width="100%" and height="100%" so the SVG scales responsively to fill its container.
 //  2. Ensures a viewBox attribute exists (synthesizing it from width/height if missing).
+//  3. Assigns a stable id to every bindable shape that lacks one, so the designer's
+//     element picker can target hand-authored / AI-generated SVGs, which typically
+//     carry no ids at all. Existing ids are never overwritten.
+//
+// svgBindableTags lists the element types the designer's SVG picker can bind.
+// Keep in sync with the selectors used by SvgMachineWidget.vue
+// (`rect, ellipse, circle, path, polygon, polyline`) and its group handling.
+var svgBindableTags = map[string]bool{
+	"rect":     true,
+	"circle":   true,
+	"ellipse":  true,
+	"path":     true,
+	"polygon":  true,
+	"polyline": true,
+	"g":        true,
+}
+
+// hasIdentifier reports whether an element already carries an identifier the
+// picker can resolve, so a synthesized one is only added when truly needed.
+func hasIdentifier(attrs []xml.Attr) bool {
+	for _, attr := range attrs {
+		switch strings.ToLower(attr.Name.Local) {
+		case "id", "data-cell-id":
+			if strings.TrimSpace(attr.Value) != "" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// collectExistingIds gathers every id / data-cell-id already present in the
+// document. Synthesized ids are checked against this set so they can never
+// shadow a real identifier (which would make querySelector resolve the wrong
+// shape). Malformed input simply yields the ids found so far — the main pass
+// reports the syntax error.
+func collectExistingIds(raw []byte) map[string]bool {
+	ids := make(map[string]bool)
+	decoder := xml.NewDecoder(bytes.NewReader(raw))
+
+	for {
+		tok, err := decoder.Token()
+		if err != nil {
+			break
+		}
+		start, ok := tok.(xml.StartElement)
+		if !ok {
+			continue
+		}
+		for _, attr := range start.Attr {
+			switch strings.ToLower(attr.Name.Local) {
+			case "id", "data-cell-id":
+				if value := strings.TrimSpace(attr.Value); value != "" {
+					ids[value] = true
+				}
+			}
+		}
+	}
+
+	return ids
+}
+
 func SanitizeSVG(raw []byte) ([]byte, error) {
 	reader := bytes.NewReader(raw)
 	decoder := xml.NewDecoder(reader)
@@ -29,6 +91,12 @@ func SanitizeSVG(raw []byte) ([]byte, error) {
 
 	skipDepth := 0
 	foundSvg := false
+
+	// Ids already present in the document, plus a monotonic counter for the ones
+	// we synthesize. Both persist for the whole pass so generated ids stay
+	// unique and deterministic for a given input file.
+	usedIds := collectExistingIds(raw)
+	idCounter := 0
 
 	for {
 		tok, err := decoder.Token()
@@ -124,6 +192,27 @@ func SanitizeSVG(raw []byte) ([]byte, error) {
 						Value: fmt.Sprintf("0 0 %s %s", wClean, hClean),
 					})
 				}
+			}
+
+			// Assign a stable id to bindable shapes that do not have one yet.
+			// The picker resolves a click via `#id` / `[id="..."]`, so without
+			// this every shape in a hand-authored or AI-generated SVG (which
+			// carry no ids) is silently unselectable.
+			if svgBindableTags[tagName] && !hasIdentifier(cleanAttrs) {
+				var generated string
+				for {
+					idCounter++
+					candidate := fmt.Sprintf("marmot-%s-%d", tagName, idCounter)
+					if !usedIds[candidate] {
+						usedIds[candidate] = true
+						generated = candidate
+						break
+					}
+				}
+				cleanAttrs = append(cleanAttrs, xml.Attr{
+					Name:  xml.Name{Local: "id"},
+					Value: generated,
+				})
 			}
 
 			t.Attr = cleanAttrs
