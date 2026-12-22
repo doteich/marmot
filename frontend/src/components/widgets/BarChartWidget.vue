@@ -39,6 +39,7 @@ const props = withDefaults(
 
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 const containerRef = ref<HTMLDivElement | null>(null)
+const canvasWrapperRef = ref<HTMLDivElement | null>(null)
 let chartInstance: Chart | null = null
 let resizeObserver: ResizeObserver | null = null
 
@@ -211,7 +212,10 @@ function buildChartConfig(): ChartConfiguration {
       datasets,
     },
     options: {
-      responsive: true,
+      // Disabled because Viewer/Designer wrap widgets in CSS `transform: scale()`.
+      // Chart.js's built-in responsive resize measures via getBoundingClientRect(),
+      // which includes ancestor scale and clips the X-axis when scale > 1.
+      responsive: false,
       maintainAspectRatio: false,
       animation: {
         duration: 350,
@@ -290,6 +294,15 @@ function buildChartConfig(): ChartConfiguration {
   }
 }
 
+function syncChartSize() {
+  if (!chartInstance || !canvasWrapperRef.value) return
+  const width = Math.floor(canvasWrapperRef.value.clientWidth)
+  const height = Math.floor(canvasWrapperRef.value.clientHeight)
+  if (width > 0 && height > 0) {
+    chartInstance.resize(width, height)
+  }
+}
+
 function renderChart() {
   if (!canvasRef.value) return
 
@@ -298,8 +311,18 @@ function renderChart() {
     chartInstance = null
   }
 
+  if (canvasWrapperRef.value) {
+    const width = Math.floor(canvasWrapperRef.value.clientWidth)
+    const height = Math.floor(canvasWrapperRef.value.clientHeight)
+    if (width > 0 && height > 0) {
+      canvasRef.value.width = width
+      canvasRef.value.height = height
+    }
+  }
+
   const config = buildChartConfig()
   chartInstance = new Chart(canvasRef.value, config)
+  syncChartSize()
 }
 
 function updateChartData() {
@@ -367,17 +390,17 @@ watch(
 onMounted(() => {
   renderChart()
 
-  if (containerRef.value) {
+  if (canvasWrapperRef.value) {
     resizeObserver = new ResizeObserver(() => {
-      if (chartInstance) {
-        chartInstance.resize()
-      }
+      syncChartSize()
     })
-    resizeObserver.observe(containerRef.value)
+    resizeObserver.observe(canvasWrapperRef.value)
   }
+  window.addEventListener('resize', syncChartSize)
 })
 
 onBeforeUnmount(() => {
+  window.removeEventListener('resize', syncChartSize)
   if (resizeObserver) {
     resizeObserver.disconnect()
     resizeObserver = null
@@ -434,7 +457,7 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Canvas Chart Container -->
-    <div class="chart-canvas-wrapper">
+    <div ref="canvasWrapperRef" class="chart-canvas-wrapper">
       <canvas ref="canvasRef"></canvas>
 
       <div v-if="bucketedData.length === 0" class="empty-overlay">
@@ -541,6 +564,13 @@ onBeforeUnmount(() => {
   flex: 1;
   width: 100%;
   min-height: 0;
+}
+
+.chart-canvas-wrapper canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: block;
 }
 
 .empty-overlay {

@@ -22,6 +22,6 @@ bin/
 *.swo
 .DS_Store
 Thumbs.db
-.opencode/
-*.md*
+
+.md*
 *.zip

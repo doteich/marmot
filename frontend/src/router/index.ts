@@ -15,6 +15,11 @@ const router = createRouter({
       component: DesignerView,
     },
     {
+      path: '/dashboards',
+      name: 'dashboards',
+      component: () => import('@/views/DashboardsView.vue'),
+    },
+    {
       path: '/admin',
       name: 'admin',
       component: () => import('@/views/AdminView.vue'),

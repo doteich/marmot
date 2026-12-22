@@ -540,3 +540,81 @@ func TestCreateDashboardRejectsInvalidConfig(t *testing.T) {
 		t.Errorf("expected the missing id to be reported, got: %s", rec.Body.String())
 	}
 }
+
+func TestDashboardTimeRangeValidation(t *testing.T) {
+	t.Run("create defaults to the server default", func(t *testing.T) {
+		p := dashboardPayload{Name: strPtr("Line")}
+		if err := p.applyCreateDefaults(); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if p.TimeRange == nil || *p.TimeRange != defaultDashboardTimeRange {
+			t.Errorf("timeRange = %v, want %q", p.TimeRange, defaultDashboardTimeRange)
+		}
+	})
+
+	t.Run("create preserves an explicit window", func(t *testing.T) {
+		p := dashboardPayload{Name: strPtr("Line"), TimeRange: strPtr("24h")}
+		if err := p.applyCreateDefaults(); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if p.TimeRange == nil || *p.TimeRange != "24h" {
+			t.Errorf("timeRange = %v, want 24h", p.TimeRange)
+		}
+	})
+
+	t.Run("create treats a blank window as the default", func(t *testing.T) {
+		p := dashboardPayload{Name: strPtr("Line"), TimeRange: strPtr("   ")}
+		if err := p.applyCreateDefaults(); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if p.TimeRange == nil || *p.TimeRange != defaultDashboardTimeRange {
+			t.Errorf("timeRange = %v, want %q", p.TimeRange, defaultDashboardTimeRange)
+		}
+	})
+
+	for _, bad := range []string{"1 hour", "h1", "-1h", "weekly", "99999h"} {
+		t.Run("create rejects "+fmt.Sprintf("%q", bad), func(t *testing.T) {
+			p := dashboardPayload{Name: strPtr("Line"), TimeRange: strPtr(bad)}
+			if err := p.applyCreateDefaults(); err == nil {
+				t.Fatalf("expected %q to be rejected", bad)
+			}
+		})
+	}
+
+	t.Run("update leaves an absent window untouched", func(t *testing.T) {
+		var p dashboardPayload
+		if err := p.validateUpdate(); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if p.TimeRange != nil {
+			t.Errorf("absent timeRange must stay nil so COALESCE keeps the stored value")
+		}
+	})
+
+	t.Run("update treats a blank window as keep", func(t *testing.T) {
+		p := dashboardPayload{TimeRange: strPtr("  ")}
+		if err := p.validateUpdate(); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if p.TimeRange != nil {
+			t.Errorf("blank timeRange must normalise to nil, got %q", *p.TimeRange)
+		}
+	})
+
+	t.Run("update accepts a valid window", func(t *testing.T) {
+		p := dashboardPayload{TimeRange: strPtr("7d")}
+		if err := p.validateUpdate(); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if p.TimeRange == nil || *p.TimeRange != "7d" {
+			t.Errorf("timeRange = %v, want 7d", p.TimeRange)
+		}
+	})
+
+	t.Run("update rejects an invalid window", func(t *testing.T) {
+		p := dashboardPayload{TimeRange: strPtr("weekly")}
+		if err := p.validateUpdate(); err == nil {
+			t.Fatalf("expected 'weekly' to be rejected")
+		}
+	})
+}

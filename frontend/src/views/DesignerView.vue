@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, onMounted, onUnmounted, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import DesignerHeader from '@/components/designer/DesignerHeader.vue'
 import ComponentPalette from '@/components/designer/ComponentPalette.vue'
 import DesignerCanvas from '@/components/canvas/DesignerCanvas.vue'
@@ -8,9 +9,30 @@ import SvgBrowserModal from '@/components/modals/SvgBrowserModal.vue'
 import SvgUploadModal from '@/components/modals/SvgUploadModal.vue'
 import { useDesigner } from '@/composables/useDesigner'
 import { useTelemetry } from '@/composables/useTelemetry'
+import { useDashboards, toDashboardConfig } from '@/composables/useDashboards'
 
-const { addComponent, fetchDataPoints, fetchSites, activeSite, isPreviewMode } = useDesigner()
+const route = useRoute()
+const {
+  addComponent,
+  fetchDataPoints,
+  fetchSites,
+  activeSite,
+  isPreviewMode,
+  isDirty,
+  loadIntoDesigner,
+} = useDesigner()
 const { connect, disconnect } = useTelemetry()
+const { getDashboard } = useDashboards()
+
+/**
+ * Dashboards live in PostgreSQL, so an unsaved canvas would be lost on reload.
+ * Warn before leaving while there are unsaved edits.
+ */
+function handleBeforeUnload(e: BeforeUnloadEvent) {
+  if (!isDirty.value) return
+  e.preventDefault()
+  e.returnValue = ''
+}
 
 watch(
   isPreviewMode,
@@ -27,10 +49,25 @@ watch(
 onMounted(async () => {
   await fetchSites()
   fetchDataPoints()
+
+  // /designer?dashboard=<id> loads a saved dashboard — used by the overview page.
+  const dashboardId = typeof route.query.dashboard === 'string' ? route.query.dashboard : ''
+  if (dashboardId) {
+    try {
+      const full = await getDashboard(dashboardId)
+      loadIntoDesigner(toDashboardConfig(full))
+      fetchDataPoints(full.siteId || undefined)
+    } catch (e) {
+      console.warn(`[Marmot Designer] Could not load dashboard '${dashboardId}'`, e)
+    }
+  }
+
+  window.addEventListener('beforeunload', handleBeforeUnload)
 })
 
 onUnmounted(() => {
   disconnect()
+  window.removeEventListener('beforeunload', handleBeforeUnload)
 })
 
 const showBrowserModal = ref(false)

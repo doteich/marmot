@@ -25,10 +25,8 @@ import {
 import { useDesigner } from '@/composables/useDesigner'
 import { useTheme } from '@/composables/useTheme'
 import { useTelemetryCoordinator } from '@/composables/useTelemetryCoordinator'
-import { useDashboards, toDashboardConfig, toWritePayload } from '@/composables/useDashboards'
-import DashboardLibraryModal from './DashboardLibraryModal.vue'
+import { useDashboards, toWritePayload } from '@/composables/useDashboards'
 import SaveDashboardModal from './SaveDashboardModal.vue'
-import type { DashboardConfig, DashboardSummary } from '@/types/dashboard'
 
 const router = useRouter()
 
@@ -48,20 +46,9 @@ const {
   isDirty,
   savedDashboardId,
   markPersisted,
-  loadIntoDesigner,
 } = useDesigner()
 
-const {
-  dashboards,
-  isLoading: isDashboardLoading,
-  error: dashboardError,
-  fetchDashboards,
-  getDashboard,
-  createDashboard,
-  updateDashboard,
-  deleteDashboard,
-  duplicateDashboard,
-} = useDashboards()
+const { createDashboard, updateDashboard } = useDashboards()
 
 const { isDark, toggleTheme } = useTheme()
 
@@ -104,50 +91,9 @@ function handleKeyDown(e: KeyboardEvent) {
   }
 }
 
-/**
- * Load the dashboard list, and offer a one-time migration of a legacy
- * localStorage dashboard when the server library is still empty.
- */
-async function initDashboardList() {
-  let list: DashboardSummary[] = []
-  try {
-    list = await fetchDashboards()
-  } catch {
-    return // the error is surfaced in the library modal
-  }
-  if (list.length > 0) return
-
-  const legacy = localStorage.getItem('marmot-active-dashboard')
-  if (!legacy) return
-
-  const shouldImport = confirm(
-    'A dashboard was found in this browser’s local storage.\n\n' +
-      'Import it into the dashboard library?',
-  )
-  if (!shouldImport) return
-
-  try {
-    const parsed = JSON.parse(legacy) as DashboardConfig
-    await createDashboard({
-      name: parsed.name || 'Imported Dashboard',
-      description: parsed.description ?? '',
-      siteId: parsed.siteId ?? '',
-      theme: parsed.theme,
-      width: parsed.width,
-      height: parsed.height,
-      backgroundColor: parsed.backgroundColor,
-      config: parsed.components ?? [],
-    })
-    localStorage.removeItem('marmot-active-dashboard')
-  } catch (e) {
-    console.warn('[DesignerHeader] Legacy dashboard import failed', e)
-  }
-}
-
 onMounted(() => {
   document.addEventListener('click', handleDocumentClick)
   document.addEventListener('keydown', handleKeyDown)
-  void initDashboardList()
 })
 
 onUnmounted(() => {
@@ -176,7 +122,6 @@ function handleExportJson() {
 /* Dashboard persistence                                                      */
 /* -------------------------------------------------------------------------- */
 
-const showDashboardLibrary = ref(false)
 const showSaveModal = ref(false)
 const saveMode = ref<'create' | 'update'>('create')
 const isSaving = ref(false)
@@ -270,45 +215,10 @@ async function handleSaveModalSubmit(payload: {
 /* Dashboard library                                                          */
 /* -------------------------------------------------------------------------- */
 
-async function openDashboardLibrary() {
+/** Open the standalone dashboard overview page (also bound to Ctrl+O). */
+function openDashboardLibrary() {
   closeMenu()
-  showDashboardLibrary.value = true
-  try {
-    await fetchDashboards()
-  } catch {
-    // dashboardError is rendered inside the modal
-  }
-}
-
-async function handleLibraryOpen(id: string) {
-  try {
-    const full = await getDashboard(id)
-    loadIntoDesigner(toDashboardConfig(full))
-    showDashboardLibrary.value = false
-  } catch {
-    // dashboardError is rendered inside the modal
-  }
-}
-
-function handleLibraryViewer(id: string) {
-  const resolved = router.resolve(`/viewer/${id}`)
-  window.open(resolved.href, '_blank')
-}
-
-async function handleLibraryDuplicate(id: string) {
-  try {
-    await duplicateDashboard(id)
-  } catch {
-    // dashboardError is rendered inside the modal
-  }
-}
-
-async function handleLibraryDelete(id: string) {
-  try {
-    await deleteDashboard(id)
-  } catch {
-    // dashboardError is rendered inside the modal
-  }
+  router.push('/dashboards')
 }
 
 function handleNewDashboard() {
@@ -358,14 +268,6 @@ async function openInViewer() {
   if (isDirty.value && !(await persistCurrent())) {
     openSaveModal('update')
     return
-  }
-
-  // Stopgap until the viewer fetches from /api/dashboards (Milestone B): hand
-  // the current document over via localStorage so `/viewer/<id>` renders it now.
-  try {
-    localStorage.setItem('marmot-active-dashboard', exportJson())
-  } catch (e) {
-    console.warn('Could not hand the dashboard to the viewer via localStorage', e)
   }
 
   const resolved = router.resolve(`/viewer/${savedDashboardId.value}`)
@@ -678,20 +580,7 @@ function handleResolutionChange(e: Event) {
     </div>
   </header>
 
-  <!-- Dashboard persistence dialogs -->
-  <DashboardLibraryModal
-    v-if="showDashboardLibrary"
-    :dashboards="dashboards"
-    :sites="availableSites"
-    :is-loading="isDashboardLoading"
-    :error-message="dashboardError || ''"
-    @close="showDashboardLibrary = false"
-    @open="handleLibraryOpen"
-    @view="handleLibraryViewer"
-    @duplicate="handleLibraryDuplicate"
-    @delete="handleLibraryDelete"
-  />
-
+  <!-- Dashboard persistence dialog -->
   <SaveDashboardModal
     v-if="showSaveModal"
     :mode="saveMode"

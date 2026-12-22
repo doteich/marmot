@@ -231,3 +231,58 @@ func TestIntegrationDashboardUnknownSiteIsRejected(t *testing.T) {
 		t.Fatalf("expected no row to be inserted, found %d", count)
 	}
 }
+
+// TestIntegrationDashboardTimeRangeRoundTrip covers persisting the designer's
+// time-window selection and changing it later.
+func TestIntegrationDashboardTimeRangeRoundTrip(t *testing.T) {
+	pool := requireTestDB(t)
+	h := dashboardRouter()
+
+	rec := doJSON(t, h, http.MethodPost, "/api/dashboards",
+		`{"name":"Integration time range","timeRange":"24h"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create: status %d, body %s", rec.Code, rec.Body.String())
+	}
+	created := decodeFull(t, rec)
+	cleanupDashboard(t, pool, created.ID)
+
+	if created.TimeRange != "24h" {
+		t.Fatalf("expected timeRange 24h on create, got %q", created.TimeRange)
+	}
+
+	rec = doJSON(t, h, http.MethodGet, "/api/dashboards/"+created.ID, "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("get: status %d, body %s", rec.Code, rec.Body.String())
+	}
+	if got := decodeFull(t, rec).TimeRange; got != "24h" {
+		t.Fatalf("expected timeRange 24h on GET, got %q", got)
+	}
+
+	// Omitting the field on update must keep the stored window.
+	rec = doJSON(t, h, http.MethodPut, "/api/dashboards/"+created.ID,
+		`{"name":"Integration time range v2"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update: status %d, body %s", rec.Code, rec.Body.String())
+	}
+	if got := decodeFull(t, rec).TimeRange; got != "24h" {
+		t.Fatalf("expected timeRange to be kept on update, got %q", got)
+	}
+
+	// Sending a new window changes it.
+	rec = doJSON(t, h, http.MethodPut, "/api/dashboards/"+created.ID, `{"timeRange":"15m"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update window: status %d, body %s", rec.Code, rec.Body.String())
+	}
+	if got := decodeFull(t, rec).TimeRange; got != "15m" {
+		t.Fatalf("expected timeRange 15m after update, got %q", got)
+	}
+
+	var stored string
+	if err := pool.QueryRow(context.Background(),
+		`SELECT time_range FROM dashboards WHERE id = $1`, created.ID).Scan(&stored); err != nil {
+		t.Fatalf("query time_range: %v", err)
+	}
+	if stored != "15m" {
+		t.Fatalf("expected stored time_range 15m, got %q", stored)
+	}
+}

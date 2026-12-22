@@ -22,6 +22,7 @@ export interface DashboardWritePayload {
   width?: number
   height?: number
   backgroundColor?: string
+  timeRange?: string
   /** The component array — stored as the `config` JSONB column. */
   config?: DashboardComponent[]
 }
@@ -136,6 +137,7 @@ export function toDashboardConfig(full: DashboardFull): DashboardConfig {
     width: full.width,
     height: full.height,
     backgroundColor: full.backgroundColor,
+    timeRange: full.timeRange || '1h',
     components: full.config ?? [],
     createdAt: full.createdAt,
     updatedAt: full.updatedAt,
@@ -158,6 +160,7 @@ export function toWritePayload(config: DashboardConfig): DashboardWritePayload {
     width: config.width,
     height: config.height,
     backgroundColor: config.backgroundColor,
+    timeRange: config.timeRange || '1h',
     config: config.components,
   }
 }

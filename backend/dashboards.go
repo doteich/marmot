@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -21,6 +22,7 @@ import (
 const (
 	defaultDashboardTheme      = "industrial-dark"
 	defaultDashboardBackground = "#18181b"
+	defaultDashboardTimeRange  = "1h"
 	defaultDashboardWidth      = 1920
 	defaultDashboardHeight     = 1080
 	maxDashboardDimension      = 16384
@@ -28,12 +30,18 @@ const (
 	maxDashboardPayloadBytes   = 16 << 20 // 16 MB — component props may embed SVG markup
 )
 
+// validTimeRangeRegex accepts the relative windows the designer offers
+// (15m, 1h, 8h, 24h, 7d) plus any equivalent <number><unit> form the history
+// endpoint understands. Kept loose so adding a preset is a frontend-only change.
+var validTimeRangeRegex = regexp.MustCompile(`^\d{1,4}[smhdw]$`)
+
 // dashboardSummarySelect is the projection used by the list endpoint: every
 // column except `config`, which can be very large (component props embed raw
 // SVG markup). COALESCE normalises the nullable columns so scanning stays simple.
 const dashboardSummarySelect = `id, name, COALESCE(description, ''), COALESCE(site_id, ''),
 	COALESCE(theme, '` + defaultDashboardTheme + `'), width, height,
-	COALESCE(background, '` + defaultDashboardBackground + `'), version,
+	COALESCE(background, '` + defaultDashboardBackground + `'),
+	COALESCE(time_range, '` + defaultDashboardTimeRange + `'), version,
 	COALESCE(created_by, 'system'), COALESCE(updated_by, 'system'),
 	created_at, updated_at`
 
@@ -47,6 +55,7 @@ type DashboardSummary struct {
 	Width       int       `json:"width"`
 	Height      int       `json:"height"`
 	Background  string    `json:"backgroundColor"`
+	TimeRange   string    `json:"timeRange"`
 	Version     int       `json:"version"`
 	CreatedBy   string    `json:"createdBy"`
 	UpdatedBy   string    `json:"updatedBy"`
@@ -72,6 +81,7 @@ type dashboardPayload struct {
 	Width        *int            `json:"width"`
 	Height       *int            `json:"height"`
 	Background   *string         `json:"backgroundColor"`
+	TimeRange    *string         `json:"timeRange"`
 	ThumbnailURL *string         `json:"thumbnailUrl"`
 	Config       json.RawMessage `json:"config"`
 }
@@ -112,6 +122,7 @@ func InitDashboardsTable(ctx context.Context) error {
 		width         INTEGER NOT NULL DEFAULT ` + fmt.Sprint(defaultDashboardWidth) + `,
 		height        INTEGER NOT NULL DEFAULT ` + fmt.Sprint(defaultDashboardHeight) + `,
 		background    VARCHAR(64) DEFAULT '` + defaultDashboardBackground + `',
+		time_range    VARCHAR(16) DEFAULT '` + defaultDashboardTimeRange + `',
 		config        JSONB NOT NULL DEFAULT '[]'::jsonb,
 		thumbnail_url TEXT,
 		version       INTEGER NOT NULL DEFAULT 1,
@@ -120,6 +131,10 @@ func InitDashboardsTable(ctx context.Context) error {
 		created_at    TIMESTAMPTZ DEFAULT NOW(),
 		updated_at    TIMESTAMPTZ DEFAULT NOW()
 	);
+
+	-- Existing installs predate the time_range column.
+	ALTER TABLE dashboards
+		ADD COLUMN IF NOT EXISTS time_range VARCHAR(16) DEFAULT '` + defaultDashboardTimeRange + `';
 
 	CREATE INDEX IF NOT EXISTS idx_dashboards_site_id ON dashboards(site_id);
 	CREATE INDEX IF NOT EXISTS idx_dashboards_updated_at ON dashboards(updated_at DESC);`
@@ -277,6 +292,17 @@ func (p *dashboardPayload) applyCreateDefaults() error {
 		p.Background = &bg
 	}
 
+	if p.TimeRange == nil || strings.TrimSpace(*p.TimeRange) == "" {
+		tr := defaultDashboardTimeRange
+		p.TimeRange = &tr
+	} else {
+		tr := strings.TrimSpace(*p.TimeRange)
+		if !validTimeRangeRegex.MatchString(tr) {
+			return errors.New("'timeRange' must be a relative window such as '15m', '1h', '24h' or '7d'")
+		}
+		p.TimeRange = &tr
+	}
+
 	if err := p.normaliseConfig(); err != nil {
 		return err
 	}
@@ -317,6 +343,19 @@ func (p *dashboardPayload) validateUpdate() error {
 		p.Theme = &theme
 	}
 
+	if p.TimeRange != nil {
+		// Unlike siteId there is no "clear" semantic — a dashboard always has a
+		// window. An empty value therefore means "keep the stored one".
+		tr := strings.TrimSpace(*p.TimeRange)
+		if tr == "" {
+			p.TimeRange = nil
+		} else if !validTimeRangeRegex.MatchString(tr) {
+			return errors.New("'timeRange' must be a relative window such as '15m', '1h', '24h' or '7d'")
+		} else {
+			p.TimeRange = &tr
+		}
+	}
+
 	if p.Width != nil {
 		if err := validateDimension("width", *p.Width); err != nil {
 			return err
@@ -351,6 +390,7 @@ func scanDashboardSummary(s rowScanner) (DashboardSummary, error) {
 		&d.Width,
 		&d.Height,
 		&d.Background,
+		&d.TimeRange,
 		&d.Version,
 		&d.CreatedBy,
 		&d.UpdatedBy,
@@ -373,6 +413,7 @@ func scanDashboardFull(s rowScanner) (DashboardFull, error) {
 		&full.Width,
 		&full.Height,
 		&full.Background,
+		&full.TimeRange,
 		&full.Version,
 		&full.CreatedBy,
 		&full.UpdatedBy,
@@ -462,8 +503,8 @@ func CreateDashboardHandler(w http.ResponseWriter, r *http.Request) {
 	id := generateDashboardID()
 
 	sql := `
-	INSERT INTO dashboards (id, name, description, site_id, theme, width, height, background, config, thumbnail_url)
-	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+	INSERT INTO dashboards (id, name, description, site_id, theme, width, height, background, time_range, config, thumbnail_url)
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
 	RETURNING ` + dashboardSummarySelect + `, config`
 
 	created, err := scanDashboardFull(Conn.QueryRow(ctx, sql,
@@ -475,6 +516,7 @@ func CreateDashboardHandler(w http.ResponseWriter, r *http.Request) {
 		*payload.Width,
 		*payload.Height,
 		*payload.Background,
+		*payload.TimeRange,
 		[]byte(payload.Config),
 		payload.ThumbnailURL,
 	))
@@ -557,6 +599,7 @@ func UpdateDashboardHandler(w http.ResponseWriter, r *http.Request) {
 		background  = COALESCE($8, background),
 		config      = COALESCE($9::jsonb, config),
 		thumbnail_url = COALESCE($10, thumbnail_url),
+		time_range  = COALESCE($11, time_range),
 		version     = version + 1,
 		updated_at  = NOW()
 	WHERE id = $1
@@ -573,6 +616,7 @@ func UpdateDashboardHandler(w http.ResponseWriter, r *http.Request) {
 		payload.Background,
 		configArg,
 		payload.ThumbnailURL,
+		payload.TimeRange,
 	))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -632,9 +676,9 @@ func DuplicateDashboardHandler(w http.ResponseWriter, r *http.Request) {
 	// config never round-trips through Go.
 	sql := `
 	INSERT INTO dashboards
-		(id, name, description, site_id, theme, width, height, background, config, thumbnail_url, version, created_by, updated_by)
+		(id, name, description, site_id, theme, width, height, background, time_range, config, thumbnail_url, version, created_by, updated_by)
 	SELECT
-		$1, 'Copy of ' || name, description, site_id, theme, width, height, background, config, thumbnail_url, 1, created_by, updated_by
+		$1, 'Copy of ' || name, description, site_id, theme, width, height, background, time_range, config, thumbnail_url, 1, created_by, updated_by
 	FROM dashboards
 	WHERE id = $2
 	RETURNING ` + dashboardSummarySelect + `, config`

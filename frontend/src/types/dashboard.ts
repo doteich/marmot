@@ -100,6 +100,8 @@ export interface DashboardConfig {
   width: number
   height: number
   backgroundColor: string
+  /** Historical window, e.g. '15m' | '1h' | '8h' | '24h' | '7d'. */
+  timeRange?: string
   components: DashboardComponent[]
   createdAt: string
   updatedAt: string
@@ -137,6 +139,8 @@ export interface DashboardSummary {
   width: number
   height: number
   backgroundColor: string
+  /** Historical window the dashboard was saved with. */
+  timeRange: string
   version: number
   createdBy: string
   updatedBy: string

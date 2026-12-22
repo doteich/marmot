@@ -499,9 +499,14 @@ func GetExtensionBundleHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-cache")
+	// The bundle URL is version-busted by the client (`?t=<updatedAt>`), so the
+	// response is safe to cache. `no-cache` forced a full re-fetch for every
+	// parallel import(), which contributed to the burst of proxied requests.
+	w.Header().Set("Cache-Control", "public, max-age=3600")
 	w.Header().Set("Content-Length", fmt.Sprintf("%d", stat.Size))
-	_, _ = io.Copy(w, obj)
+	// Bound the copy to the size we just stat'ed so a stale object handle can
+	// never write past the declared Content-Length.
+	_, _ = io.Copy(w, io.LimitReader(obj, stat.Size))
 }
 
 // DeleteExtensionHandler deletes an extension from DB and MinIO

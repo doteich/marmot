@@ -14,12 +14,22 @@ export interface TelemetryMessage {
 const telemetryState = reactive<Record<string, unknown>>({})
 const isWsConnected = ref(false)
 const wsError = ref<string | null>(null)
+const connectedAt = ref<Date | null>(null)
 const lastUpdate = ref<Date | null>(null)
 const messageCount = ref(0)
 
 let socket: WebSocket | null = null
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null
 let shouldReconnect = true
+
+function normalizeWsUrl(url: string): string {
+  if (typeof window === 'undefined') return url
+  try {
+    return new URL(url, window.location.href).href
+  } catch {
+    return url
+  }
+}
 
 const defaultWsUrl =
   typeof window !== 'undefined'
@@ -30,20 +40,22 @@ export function useTelemetry(wsUrl = defaultWsUrl) {
   let activeUrl = wsUrl
 
   function connect(overrideUrl?: string) {
-    if (overrideUrl) {
-      activeUrl = overrideUrl
-    }
+    const nextUrl = overrideUrl || wsUrl
     if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) {
-      if (socket.url === activeUrl) return
+      if (normalizeWsUrl(socket.url) === normalizeWsUrl(nextUrl)) return
       disconnect()
     }
 
+    activeUrl = nextUrl
     shouldReconnect = true
     try {
-      socket = new WebSocket(activeUrl)
+      const ws = new WebSocket(activeUrl)
+      socket = ws
 
-      socket.onopen = () => {
+      ws.onopen = () => {
+        if (socket !== ws) return
         isWsConnected.value = true
+        connectedAt.value = new Date()
         wsError.value = null
         if (reconnectTimer) {
           clearTimeout(reconnectTimer)
@@ -51,7 +63,8 @@ export function useTelemetry(wsUrl = defaultWsUrl) {
         }
       }
 
-      socket.onmessage = (event) => {
+      ws.onmessage = (event) => {
+        if (socket !== ws) return
         try {
           const msg = JSON.parse(event.data) as TelemetryMessage
           if (msg && msg.dataPointId !== undefined) {
@@ -64,26 +77,30 @@ export function useTelemetry(wsUrl = defaultWsUrl) {
         }
       }
 
-      socket.onerror = (e) => {
+      ws.onerror = (e) => {
+        if (socket !== ws) return
         wsError.value = 'WebSocket connection error'
         console.warn('[Telemetry] WebSocket error:', e)
       }
 
-      socket.onclose = () => {
+      ws.onclose = () => {
+        if (socket !== ws) return
         isWsConnected.value = false
+        connectedAt.value = null
         socket = null
         if (shouldReconnect) {
           reconnectTimer = setTimeout(() => {
-            connect()
+            connect(activeUrl)
           }, 3000)
         }
       }
     } catch (err) {
       wsError.value = String(err)
       isWsConnected.value = false
+      connectedAt.value = null
       if (shouldReconnect) {
         reconnectTimer = setTimeout(() => {
-          connect()
+          connect(activeUrl)
         }, 5000)
       }
     }
@@ -96,10 +113,13 @@ export function useTelemetry(wsUrl = defaultWsUrl) {
       reconnectTimer = null
     }
     if (socket) {
-      socket.close()
+      const closingSocket = socket
       socket = null
+      closingSocket.close()
     }
     isWsConnected.value = false
+    connectedAt.value = null
+    lastUpdate.value = null
     messageCount.value = 0
     for (const key of Object.keys(telemetryState)) {
       delete telemetryState[key]
@@ -110,6 +130,7 @@ export function useTelemetry(wsUrl = defaultWsUrl) {
     telemetryState,
     isWsConnected,
     wsError,
+    connectedAt,
     lastUpdate,
     messageCount,
     connect,

@@ -3,6 +3,10 @@ import type { DashboardConfig, DashboardComponent, DataPoint, ComponentType, Svg
 import { getWidgetManifest } from '@/components/widgets/registry'
 
 import { useSites } from './useSites'
+import { useTelemetryCoordinator } from './useTelemetryCoordinator'
+
+/** Default historical window — matches the backend's `time_range` default. */
+const defaultDashboardTimeRange = '1h'
 
 const defaultDashboard: DashboardConfig = {
   id: 'dash-' + Date.now(),
@@ -12,12 +16,15 @@ const defaultDashboard: DashboardConfig = {
   width: 1920,
   height: 1080,
   backgroundColor: '#18181b',
+  timeRange: defaultDashboardTimeRange,
   components: [],
   createdAt: new Date().toISOString(),
   updatedAt: new Date().toISOString(),
 }
 
 const { sites: availableSites, fetchSites: fetchSitesBase } = useSites()
+const { timeRange: coordinatorTimeRange, setTimeRange: setCoordinatorTimeRange } =
+  useTelemetryCoordinator()
 
 // Module-level state for designer
 const dashboard = reactive<DashboardConfig>(JSON.parse(JSON.stringify(defaultDashboard)))
@@ -69,8 +76,20 @@ watch(
     dashboard.backgroundColor,
     dashboard.siteId,
     dashboard.description,
+    dashboard.timeRange,
   ],
   () => markDirty(),
+  { flush: 'sync' },
+)
+
+// The Time pill in the header edits the coordinator's shared `timeRange`. Mirror
+// it into the dashboard document so the chosen window is persisted with the
+// dashboard and restored in the viewer.
+watch(
+  coordinatorTimeRange,
+  (range) => {
+    dashboard.timeRange = range
+  },
   { flush: 'sync' },
 )
 
@@ -83,6 +102,9 @@ function loadIntoDesigner(config: DashboardConfig) {
   suppressDirtyTracking = true
   try {
     Object.assign(dashboard, JSON.parse(JSON.stringify(config)))
+    // Push the stored window into the shared coordinator so historical widgets
+    // immediately fetch the right range (and the header pill reflects it).
+    setCoordinatorTimeRange(config.timeRange || defaultDashboardTimeRange)
   } finally {
     suppressDirtyTracking = false
   }
