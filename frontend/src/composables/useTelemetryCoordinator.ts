@@ -17,6 +17,7 @@ const refreshIntervalSeconds = ref<number>(0) // 0 = off (default in designer)
  * selector without reaching into Vue internals.
  */
 const timeRangeListeners = new Set<(range: string) => void>()
+const refreshListeners = new Set<() => void>()
 
 watch(timeRange, (range) => {
   for (const listener of timeRangeListeners) {
@@ -27,6 +28,16 @@ watch(timeRange, (range) => {
     }
   }
 })
+
+function notifyRefreshListeners() {
+  for (const listener of refreshListeners) {
+    try {
+      listener()
+    } catch (err) {
+      console.warn('[Coordinator] refresh listener failed:', err)
+    }
+  }
+}
 
 /**
  * Subscribe to dashboard time-range changes.
@@ -39,8 +50,21 @@ export function onTimeRangeChange(callback: (range: string) => void): () => void
   }
 }
 
+/**
+ * Subscribe to manual and auto-refresh cycles driven by the coordinator.
+ * Used by widgets that fetch their own bucket/aggregation directly.
+ * @returns an unsubscribe function.
+ */
+export function onRefresh(callback: () => void): () => void {
+  refreshListeners.add(callback)
+  return () => {
+    refreshListeners.delete(callback)
+  }
+}
+
 let batchTimer: ReturnType<typeof setTimeout> | null = null
 let autoRefreshTimer: ReturnType<typeof setInterval> | null = null
+let activeBatchController: AbortController | null = null
 
 async function executeBatchFetch() {
   const activeDatapointIds = Array.from(subscriptions.keys()).filter((id) => {
@@ -51,6 +75,13 @@ async function executeBatchFetch() {
   if (activeDatapointIds.length === 0) {
     return
   }
+
+  activeBatchController?.abort()
+  const controller = new AbortController()
+  activeBatchController = controller
+  const timeoutTimer = setTimeout(() => {
+    controller.abort()
+  }, 15_000)
 
   isLoading.value = true
 
@@ -66,10 +97,12 @@ async function executeBatchFetch() {
     // each bucket, whatever aggregation `value` uses.
     params.set('agg', 'avg')
 
-    const res = await fetch(`/api/telemetry/history?${params.toString()}`)
+    const res = await fetch(`/api/telemetry/history?${params.toString()}`, {
+      signal: controller.signal,
+    })
     if (res.ok) {
       const data: HistoryResponse = await res.json()
-      if (data && data.series) {
+      if (activeBatchController === controller && data && data.series) {
         for (const s of data.series) {
           seriesCache[s.dataPointId] = s.points || []
           metadataCache[s.dataPointId] = {
@@ -78,13 +111,20 @@ async function executeBatchFetch() {
             machineId: s.machineId,
           }
         }
+        lastFetched.value = new Date()
       }
-      lastFetched.value = new Date()
     }
   } catch (err) {
-    console.warn('[Coordinator] Batch fetch failed:', err)
+    const isAbort = err instanceof DOMException && err.name === 'AbortError'
+    if (!isAbort) {
+      console.warn('[Coordinator] Batch fetch failed:', err)
+    }
   } finally {
-    isLoading.value = false
+    clearTimeout(timeoutTimer)
+    if (activeBatchController === controller) {
+      activeBatchController = null
+      isLoading.value = false
+    }
   }
 }
 
@@ -108,7 +148,10 @@ function configureAutoRefresh(seconds: number) {
   }
   if (seconds > 0) {
     autoRefreshTimer = setInterval(() => {
-      executeBatchFetch()
+      notifyRefreshListeners()
+      if (!isLoading.value) {
+        executeBatchFetch()
+      }
     }, seconds * 1000)
   }
 }
@@ -152,6 +195,7 @@ export function useTelemetryCoordinator() {
   }
 
   function refreshNow() {
+    notifyRefreshListeners()
     executeBatchFetch()
   }
 
@@ -181,6 +225,7 @@ export function useTelemetryCoordinator() {
     register,
     unregister,
     refreshNow,
+    onRefresh,
     setTimeRange,
     configureAutoRefresh,
     getSeries,

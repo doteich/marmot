@@ -13,7 +13,11 @@ import * as OnyxIcons from '@sit-onyx/icons'
 import * as ChartJS from 'chart.js'
 import { telemetryHelpers } from './composables/useTelemetryHelpers'
 import { fetchTelemetryHistory } from './composables/useHistoricalTelemetry'
-import { onTimeRangeChange, useTelemetryCoordinator } from './composables/useTelemetryCoordinator'
+import {
+  onRefresh,
+  onTimeRangeChange,
+  useTelemetryCoordinator,
+} from './composables/useTelemetryCoordinator'
 
 declare global {
   interface Window {
@@ -51,6 +55,7 @@ declare global {
         fetch: typeof fetchTelemetryHistory
         getTimeRange: () => string
         subscribeTimeRange: (callback: (range: string) => void) => () => void
+        subscribeRefresh: (callback: () => void) => () => void
       }
     }
   }
@@ -68,6 +73,7 @@ const historyApi = {
   fetch: fetchTelemetryHistory,
   getTimeRange: (): string => timeRange.value,
   subscribeTimeRange: onTimeRangeChange,
+  subscribeRefresh: onRefresh,
 }
 
 window.__MARMOT_SDK__ = {

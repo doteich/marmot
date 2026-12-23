@@ -487,25 +487,6 @@ export function useDesigner() {
     }
   }
 
-  function exportJson(): string {
-    return JSON.stringify(dashboard, null, 2)
-  }
-
-  function importJson(jsonStr: string) {
-    try {
-      const parsed = JSON.parse(jsonStr)
-      Object.assign(dashboard, parsed)
-      selectedComponentId.value = null
-      activeBindingIndex.value = null
-      // An imported file is treated as a new, unsaved document: it may reference
-      // an id that no longer exists on the server, so Ctrl+S should Save-As.
-      savedDashboardId.value = null
-      markDirty()
-    } catch (e) {
-      console.error('Invalid dashboard JSON', e)
-    }
-  }
-
   function setCanvasTheme(theme: CanvasTheme) {
     dashboard.theme = theme
     if (theme === 'industrial-dark' && dashboard.backgroundColor === '#f8fafc') {
@@ -569,8 +550,6 @@ export function useDesigner() {
     setDashboardSite,
     setCanvasTheme,
     resetDashboard,
-    exportJson,
-    importJson,
     markClean,
     markDirty,
     markPersisted,

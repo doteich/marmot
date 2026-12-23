@@ -128,15 +128,38 @@ func bucketToInterval(bucket string) (string, bool) {
 		return "30 minutes", true
 	case "1h", "1hour":
 		return "1 hour", true
+	case "4h", "4hours":
+		return "4 hours", true
 	case "6h", "6hours":
 		return "6 hours", true
+	case "8h", "8hours":
+		return "8 hours", true
 	case "12h", "12hours":
 		return "12 hours", true
+	case "24h", "24hours":
+		return "24 hours", true
 	case "1d", "1day":
 		return "1 day", true
 	default:
 		return "", false
 	}
+}
+
+// parseHistoryLimit parses an optional positive integer limit query parameter
+// and clamps it to [1, maxLimit]. Invalid or missing values return defaultLimit.
+func parseHistoryLimit(raw string, defaultLimit, maxLimit int) int {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return defaultLimit
+	}
+	n, err := strconv.Atoi(trimmed)
+	if err != nil || n <= 0 {
+		return defaultLimit
+	}
+	if n > maxLimit {
+		return maxLimit
+	}
+	return n
 }
 
 // GetTelemetryHistoryHandler handles GET /api/telemetry/history
@@ -225,6 +248,8 @@ func GetTelemetryHistoryHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	pgInterval, isBucket := bucketToInterval(bucketParam)
+	bucketLimit := parseHistoryLimit(query.Get("limit"), 1000, 1000)
+	rawLimit := parseHistoryLimit(query.Get("limit"), 3000, 3000)
 
 	// 4. Query each datapoint series
 	for _, dpID := range datapointIDs {
@@ -252,25 +277,32 @@ func GetTelemetryHistoryHandler(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if isBucket && bucketParam != "raw" {
-			// Query with TimescaleDB time_bucket aggregation
+			// Query with TimescaleDB time_bucket aggregation, keeping only the
+			// newest `bucketLimit` buckets ordered chronologically.
 			sql := fmt.Sprintf(`
-			SELECT time_bucket('%s', time) AS bucket,
-			       %s AS val,
-			       MIN(val_num) AS min_val,
-			       MAX(val_num) AS max_val,
-			       COUNT(val_num) AS count_val
-			FROM line_telemetry
-			WHERE datapoint_id = $1
-			  AND time >= $2 AND time <= $3
-			  AND val_num IS NOT NULL
-			GROUP BY bucket
+			SELECT bucket, val, min_val, max_val, count_val
+			FROM (
+				SELECT time_bucket('%s', time) AS bucket,
+				       %s AS val,
+				       MIN(val_num) AS min_val,
+				       MAX(val_num) AS max_val,
+				       COUNT(val_num) AS count_val
+				FROM line_telemetry
+				WHERE datapoint_id = $1
+				  AND time >= $2 AND time <= $3
+				  AND val_num IS NOT NULL
+				GROUP BY bucket
+				ORDER BY bucket DESC
+				LIMIT $4
+			) sub
 			ORDER BY bucket ASC
 			`, pgInterval, valExpr)
 
-			rows, err := Conn.Query(ctx, sql, dpID, fromTime, toTime)
+			rows, err := Conn.Query(ctx, sql, dpID, fromTime, toTime, bucketLimit)
 			if err != nil {
 				Logger.Warn("failed to query time_bucket history", "datapointId", dpID, "error", err)
-				continue
+				http.Error(w, "Failed to query telemetry history", http.StatusInternalServerError)
+				return
 			}
 
 			for rows.Next() {
@@ -283,38 +315,42 @@ func GetTelemetryHistoryHandler(w http.ResponseWriter, r *http.Request) {
 						Time:  bTime.UTC(),
 						Value: val.Float64,
 					}
-					// Attach Count, Min, Max when multiple points were aggregated
-					if countVal.Valid && countVal.Int64 > 1 {
+					if countVal.Valid {
 						c := countVal.Int64
 						pt.Count = &c
-						if minVal.Valid {
-							minF := minVal.Float64
-							pt.Min = &minF
-						}
-						if maxVal.Valid {
-							maxF := maxVal.Float64
-							pt.Max = &maxF
-						}
+					}
+					if minVal.Valid {
+						minF := minVal.Float64
+						pt.Min = &minF
+					}
+					if maxVal.Valid {
+						maxF := maxVal.Float64
+						pt.Max = &maxF
 					}
 					series.Points = append(series.Points, pt)
 				}
 			}
 			rows.Close()
 		} else {
-			// Query raw telemetry points with a safe cap
+			// Query newest raw telemetry points, returned chronologically
 			sql := `
 			SELECT time, val_num
-			FROM line_telemetry
-			WHERE datapoint_id = $1
-			  AND time >= $2 AND time <= $3
-			  AND val_num IS NOT NULL
+			FROM (
+				SELECT time, val_num
+				FROM line_telemetry
+				WHERE datapoint_id = $1
+				  AND time >= $2 AND time <= $3
+				  AND val_num IS NOT NULL
+				ORDER BY time DESC
+				LIMIT $4
+			) sub
 			ORDER BY time ASC
-			LIMIT 3000
 			`
-			rows, err := Conn.Query(ctx, sql, dpID, fromTime, toTime)
+			rows, err := Conn.Query(ctx, sql, dpID, fromTime, toTime, rawLimit)
 			if err != nil {
 				Logger.Warn("failed to query raw history", "datapointId", dpID, "error", err)
-				continue
+				http.Error(w, "Failed to query telemetry history", http.StatusInternalServerError)
+				return
 			}
 
 			for rows.Next() {

@@ -26,6 +26,8 @@ export default defineConfig({
         // the proxy. `agent: false` disables connection reuse for /api, so every
         // request gets a fresh socket.
         agent: false,
+        timeout: 15_000,
+        proxyTimeout: 15_000,
       },
       '/ws': {
         target: 'ws://127.0.0.1:3001',

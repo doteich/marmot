@@ -157,7 +157,7 @@ func CreateSiteHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.WsUrl == "" {
-		req.WsUrl = "ws://localhost:9002"
+		req.WsUrl = "ws://localhost:3001/ws"
 	}
 
 	ctx := r.Context()

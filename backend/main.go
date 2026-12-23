@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -114,6 +115,9 @@ func main() {
 		MaxAge:           300,
 	}))
 
+	// Register Health Check Endpoint
+	router.Get("/api/health", HealthCheckHandler)
+
 	// Register SVG Catalog Endpoints
 	router.Post("/api/svgs/upload", UploadSVGHandler)
 	router.Get("/api/svgs", ListSVGHandler)
@@ -182,4 +186,55 @@ func main() {
 	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		Logger.Error("unable to startup webserver", "error", err)
 	}
+}
+
+type componentHealth struct {
+	Status  string `json:"status"`
+	Message string `json:"message"`
+}
+
+// HealthCheckHandler checks real PostgreSQL and MinIO connectivity for Admin Diagnostics.
+func HealthCheckHandler(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+
+	dbHealth := componentHealth{
+		Status:  "healthy",
+		Message: "Central PostgreSQL config store connected",
+	}
+	if Conn == nil {
+		dbHealth = componentHealth{Status: "down", Message: "Database pool not initialized"}
+	} else if err := Conn.Ping(ctx); err != nil {
+		dbHealth = componentHealth{Status: "down", Message: "Database unreachable: " + err.Error()}
+	}
+
+	minioHealth := componentHealth{
+		Status:  "healthy",
+		Message: "Central S3 Object Storage active",
+	}
+	if MinioClient == nil {
+		minioHealth = componentHealth{Status: "down", Message: "MinIO client not initialized"}
+	} else if exists, err := MinioClient.BucketExists(ctx, ExtensionsBucketName); err != nil {
+		minioHealth = componentHealth{Status: "down", Message: "MinIO unreachable: " + err.Error()}
+	} else if !exists {
+		minioHealth = componentHealth{Status: "degraded", Message: fmt.Sprintf("Bucket '%s' missing", ExtensionsBucketName)}
+	}
+
+	overall := "healthy"
+	httpStatus := http.StatusOK
+	if dbHealth.Status == "down" || minioHealth.Status == "down" {
+		overall = "degraded"
+		httpStatus = http.StatusServiceUnavailable
+	} else if minioHealth.Status == "degraded" {
+		overall = "degraded"
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(httpStatus)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"status":   overall,
+		"cloudApi": componentHealth{Status: "healthy", Message: "Cloud REST API online & responsive"},
+		"database": dbHealth,
+		"minio":    minioHealth,
+	})
 }

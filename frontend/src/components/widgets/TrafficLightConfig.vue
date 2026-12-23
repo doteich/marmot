@@ -24,7 +24,7 @@ function updateProp(key: string, value: unknown) {
 </script>
 
 <template>
-  <div class="traffic-light-config">
+  <div class="marmot-config-stack">
     <div class="section-card">
       <div class="section-title">Signal Configuration</div>
 
@@ -84,13 +84,40 @@ function updateProp(key: string, value: unknown) {
         <div class="field-item">
           <label>Bulb Labels</label>
           <select
-            :value="component.props.showLabels ? 'true' : 'false'"
+            :value="component.props.showLabels !== false ? 'true' : 'false'"
             class="inspector-select"
             @change="updateProp('showLabels', ($event.target as HTMLSelectElement).value === 'true')"
           >
             <option value="false">Hidden</option>
             <option value="true">Visible</option>
           </select>
+        </div>
+      </div>
+
+      <div v-if="component.props.showLabels !== false" class="label-grid">
+        <div class="field-item">
+          <label class="color-label red-lbl">Red</label>
+          <input
+            :value="component.props.redLabel ?? 'ALARM'"
+            class="inspector-input"
+            @input="updateProp('redLabel', ($event.target as HTMLInputElement).value)"
+          />
+        </div>
+        <div class="field-item">
+          <label class="color-label yellow-lbl">Yellow</label>
+          <input
+            :value="component.props.yellowLabel ?? 'WARN'"
+            class="inspector-input"
+            @input="updateProp('yellowLabel', ($event.target as HTMLInputElement).value)"
+          />
+        </div>
+        <div class="field-item">
+          <label class="color-label green-lbl">Green</label>
+          <input
+            :value="component.props.greenLabel ?? 'RUN'"
+            class="inspector-input"
+            @input="updateProp('greenLabel', ($event.target as HTMLInputElement).value)"
+          />
         </div>
       </div>
     </div>
@@ -116,8 +143,8 @@ function updateProp(key: string, value: unknown) {
         <div class="form-row">
           <label class="color-label red-lbl">Alarm / Red Match Values</label>
           <input
-            :value="component.props.alarmValues ?? '0, 3, fault, stopped, alarm, error'"
-            placeholder="e.g. 0, fault, stopped"
+            :value="component.props.alarmValues ?? '0, false, 3, fault, stopped, alarm, error'"
+            placeholder="e.g. 0, false, fault, stopped"
             class="inspector-input"
             @input="updateProp('alarmValues', ($event.target as HTMLInputElement).value)"
           />
@@ -136,15 +163,15 @@ function updateProp(key: string, value: unknown) {
         <div class="form-row">
           <label class="color-label green-lbl">Run / Green Match Values</label>
           <input
-            :value="component.props.runValues ?? '1, run, running, auto, ok, good'"
-            placeholder="e.g. 1, run, auto"
+            :value="component.props.runValues ?? '1, true, run, running, auto, ok, good'"
+            placeholder="e.g. 1, true, run, auto"
             class="inspector-input"
             @input="updateProp('runValues', ($event.target as HTMLInputElement).value)"
           />
         </div>
 
         <div class="form-row">
-          <label>Fallback / Default State</label>
+          <label>Fallback / No-Signal State</label>
           <select
             :value="component.props.defaultState || 'off'"
             class="inspector-select"
@@ -194,8 +221,8 @@ function updateProp(key: string, value: unknown) {
         </div>
       </div>
 
-      <!-- Test Preview State -->
-      <div class="form-row">
+      <!-- Test Preview State (only when no data point is bound) -->
+      <div v-if="!component.props.dataPoint" class="form-row">
         <label>Preview Test State</label>
         <div class="state-buttons">
           <button
@@ -253,8 +280,8 @@ function updateProp(key: string, value: unknown) {
       </div>
 
       <div
-        class="form-row"
         v-if="component.props.backgroundColor && !['glass', 'solid', 'surface', 'transparent', 'glass-dark', 'glass-light'].includes(component.props.backgroundColor as string)"
+        class="form-row"
       >
         <label>Custom Color</label>
         <div class="color-row">
@@ -278,74 +305,28 @@ function updateProp(key: string, value: unknown) {
 </template>
 
 <style scoped>
-.traffic-light-config {
+.form-row-group {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  width: 100%;
-  box-sizing: border-box;
-}
-
-.section-card {
-  background: var(--app-surface-subtle);
-  border: 1px solid var(--app-border);
-  border-radius: 8px;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  box-sizing: border-box;
-}
-
-.section-title {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--app-text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
-.grid-2x2 {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
   gap: 8px;
 }
 
-.field-item {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+.label-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
 }
 
-.field-item label,
-.form-row label {
-  font-size: 11px;
-  color: var(--app-text-muted);
+.color-label.red-lbl {
+  color: #f87171;
 }
 
-.inspector-input,
-.inspector-select {
-  background: var(--app-input-bg);
-  border: 1px solid var(--app-input-border);
-  border-radius: 6px;
-  color: var(--app-text);
-  font-size: 12px;
-  padding: 6px 8px;
-  outline: none;
-  box-sizing: border-box;
-  width: 100%;
-  transition: border-color 0.15s ease;
+.color-label.yellow-lbl {
+  color: #fbbf24;
 }
 
-.inspector-input:focus,
-.inspector-select:focus {
-  border-color: var(--app-accent);
-}
-
-.form-row {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+.color-label.green-lbl {
+  color: #34d399;
 }
 
 .state-buttons {
@@ -355,78 +336,37 @@ function updateProp(key: string, value: unknown) {
 }
 
 .state-btn {
-  padding: 6px 4px;
-  border-radius: 6px;
-  border: 1px solid var(--app-border);
+  padding: 5px 4px;
   font-size: 11px;
   font-weight: 600;
-  cursor: pointer;
-  background: var(--app-surface);
-  color: var(--app-text-muted);
-  transition: all 0.15s ease;
-}
-
-.state-btn.active.red {
-  background: #ef4444;
-  color: #fff;
-  border-color: #ef4444;
-}
-
-.state-btn.active.yellow {
-  background: #f59e0b;
-  color: #fff;
-  border-color: #f59e0b;
-}
-
-.state-btn.active.green {
-  background: #10b981;
-  color: #fff;
-  border-color: #10b981;
-}
-
-.state-btn.active.off {
-  background: #475569;
-  color: #fff;
-  border-color: #475569;
-}
-
-.form-row-group {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.color-label {
-  font-weight: 600;
-}
-
-.color-label.red-lbl {
-  color: #ef4444;
-}
-
-.color-label.yellow-lbl {
-  color: #f59e0b;
-}
-
-.color-label.green-lbl {
-  color: #10b981;
-}
-
-.color-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-}
-
-.color-picker {
-  width: 32px;
-  height: 32px;
-  padding: 0;
+  border-radius: 5px;
   border: 1px solid var(--app-border);
-  border-radius: 4px;
+  background: var(--app-input-bg);
+  color: var(--app-text-muted);
   cursor: pointer;
-  background: transparent;
-  flex-shrink: 0;
+}
+
+.state-btn.red.active {
+  background: rgba(239, 68, 68, 0.25);
+  border-color: #ef4444;
+  color: #fca5a5;
+}
+
+.state-btn.yellow.active {
+  background: rgba(245, 158, 11, 0.25);
+  border-color: #f59e0b;
+  color: #fcd34d;
+}
+
+.state-btn.green.active {
+  background: rgba(16, 185, 129, 0.25);
+  border-color: #10b981;
+  color: #6ee7b7;
+}
+
+.state-btn.off.active {
+  background: rgba(100, 116, 139, 0.25);
+  border-color: #64748b;
+  color: #e2e8f0;
 }
 </style>

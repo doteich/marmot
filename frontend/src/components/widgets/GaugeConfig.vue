@@ -21,10 +21,32 @@ function updateProp(key: string, value: unknown) {
     },
   })
 }
+
+function handleDataPointChange(dpId: string) {
+  const nextProps: Record<string, unknown> = {
+    ...props.component.props,
+    dataPoint: dpId,
+  }
+  if (dpId) {
+    const dp = availableDataPoints.value.find((d) => d.dataPointId === dpId)
+    const currentUnit = String(props.component.props.unit ?? '').trim()
+    if (dp?.unit && (!currentUnit || currentUnit === '°C')) {
+      nextProps.unit = dp.unit
+    }
+  }
+  updateComponent(props.component.id, { props: nextProps })
+}
+
+function parseOptionalNumber(raw: string): number | undefined {
+  const trimmed = raw.trim()
+  if (trimmed === '') return undefined
+  const num = Number(trimmed)
+  return Number.isFinite(num) ? num : undefined
+}
 </script>
 
 <template>
-  <div class="gauge-config">
+  <div class="marmot-config-stack">
     <div class="section-card">
       <div class="section-title">Gauge Settings</div>
 
@@ -43,7 +65,7 @@ function updateProp(key: string, value: unknown) {
         <select
           :value="component.props.dataPoint || ''"
           class="inspector-select"
-          @change="updateProp('dataPoint', ($event.target as HTMLSelectElement).value)"
+          @change="handleDataPointChange(($event.target as HTMLSelectElement).value)"
         >
           <option value="">-- Manual / Test Mode --</option>
           <optgroup
@@ -89,17 +111,30 @@ function updateProp(key: string, value: unknown) {
         </div>
       </div>
 
-      <div class="form-row">
-        <label>Unit</label>
-        <input
-          :value="component.props.unit || ''"
-          placeholder="°C, bar, rpm, %"
-          class="inspector-input"
-          @input="updateProp('unit', ($event.target as HTMLInputElement).value)"
-        />
+      <div class="grid-2x2">
+        <div class="field-item">
+          <label>Unit</label>
+          <input
+            :value="component.props.unit || ''"
+            placeholder="°C, bar, rpm, %"
+            class="inspector-input"
+            @input="updateProp('unit', ($event.target as HTMLInputElement).value)"
+          />
+        </div>
+        <div class="field-item">
+          <label>Decimals</label>
+          <input
+            :value="component.props.decimals ?? 1"
+            type="number"
+            min="0"
+            max="3"
+            class="inspector-input"
+            @input="updateProp('decimals', Math.max(0, Math.min(3, Number(($event.target as HTMLInputElement).value))))"
+          />
+        </div>
       </div>
 
-      <div class="form-row">
+      <div v-if="!component.props.dataPoint" class="form-row">
         <label>Test Value ({{ component.props.value ?? 0 }})</label>
         <input
           :value="component.props.value ?? 0"
@@ -109,6 +144,46 @@ function updateProp(key: string, value: unknown) {
           class="inspector-range"
           @input="updateProp('value', Number(($event.target as HTMLInputElement).value))"
         />
+      </div>
+    </div>
+
+    <!-- Thresholds -->
+    <div class="section-card">
+      <div class="section-title">Color Thresholds</div>
+
+      <div class="form-row">
+        <label>Alarm Direction</label>
+        <select
+          :value="component.props.thresholdType ?? 'high-alarm'"
+          class="inspector-select"
+          @change="updateProp('thresholdType', ($event.target as HTMLSelectElement).value)"
+        >
+          <option value="high-alarm">High-Alarm (higher is worse)</option>
+          <option value="low-alarm">Low-Alarm (lower is worse)</option>
+        </select>
+      </div>
+
+      <div class="grid-2x2">
+        <div class="field-item">
+          <label>Warning Threshold</label>
+          <input
+            :value="component.props.warnThreshold ?? ''"
+            type="number"
+            placeholder="Absolute Value (e.g. 100)"
+            class="inspector-input"
+            @input="updateProp('warnThreshold', parseOptionalNumber(($event.target as HTMLInputElement).value))"
+          />
+        </div>
+        <div class="field-item">
+          <label>Alarm Threshold</label>
+          <input
+            :value="component.props.alarmThreshold ?? ''"
+            type="number"
+            placeholder="Absolute Value (e.g. 200)"
+            class="inspector-input"
+            @input="updateProp('alarmThreshold', parseOptionalNumber(($event.target as HTMLInputElement).value))"
+          />
+        </div>
       </div>
     </div>
 
@@ -135,8 +210,8 @@ function updateProp(key: string, value: unknown) {
       </div>
 
       <div
-        class="form-row"
         v-if="component.props.backgroundColor && !['glass', 'solid', 'surface', 'transparent', 'glass-dark', 'glass-light'].includes(component.props.backgroundColor as string)"
+        class="form-row"
       >
         <label>Custom Color</label>
         <div class="color-row">
@@ -160,118 +235,10 @@ function updateProp(key: string, value: unknown) {
 </template>
 
 <style scoped>
-.gauge-config {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-}
-
-.section-card {
-  background: var(--app-surface-subtle);
-  border: 1px solid var(--app-border);
-  border-radius: 8px;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-}
-
-.section-title {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--app-text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
-.grid-2x2 {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-}
-
-.field-item {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  min-width: 0;
-  box-sizing: border-box;
-}
-
-.field-item label,
-.form-row label {
-  font-size: 11px;
-  color: var(--app-text-muted);
-}
-
-.inspector-input,
-.inspector-select {
-  background: var(--app-input-bg);
-  border: 1px solid var(--app-input-border);
-  border-radius: 6px;
-  color: var(--app-text);
-  font-size: 12px;
-  padding: 6px 8px;
-  outline: none;
-  box-sizing: border-box;
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  overflow: hidden;
-  transition: border-color 0.15s ease;
-}
-
-.inspector-input:focus,
-.inspector-select:focus {
-  border-color: var(--app-accent);
-}
-
-.form-row {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
-}
-
 .inspector-range {
   width: 100%;
   max-width: 100%;
   box-sizing: border-box;
   cursor: pointer;
-}
-
-.color-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-}
-
-.color-picker {
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: 1px solid var(--app-border);
-  border-radius: 4px;
-  cursor: pointer;
-  background: transparent;
-  flex-shrink: 0;
 }
 </style>

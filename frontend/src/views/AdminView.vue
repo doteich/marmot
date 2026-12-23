@@ -36,7 +36,7 @@ const newSite = ref({
   id: '',
   name: '',
   description: '',
-  wsUrl: 'ws://localhost:9002',
+  wsUrl: 'ws://localhost:3001/ws',
 })
 const formError = ref<string | null>(null)
 const isSubmitting = ref(false)
@@ -79,14 +79,14 @@ async function handleCreateSite() {
       id: newSite.value.id.trim(),
       name: newSite.value.name.trim(),
       description: newSite.value.description.trim(),
-      wsUrl: newSite.value.wsUrl.trim() || 'ws://localhost:9002',
+      wsUrl: newSite.value.wsUrl.trim() || 'ws://localhost:3001/ws',
     })
     showAddSiteModal.value = false
     newSite.value = {
       id: '',
       name: '',
       description: '',
-      wsUrl: 'ws://localhost:9002',
+      wsUrl: 'ws://localhost:3001/ws',
     }
   } catch (err: unknown) {
     formError.value = err instanceof Error ? err.message : 'Failed to register site'
@@ -147,30 +147,30 @@ async function pingAllSites() {
 async function runDiagnostics() {
   diagnosticsLoading.value = true
 
-  // 1. Central Cloud REST API & Database check
+  // 1. Central Cloud REST API, Database & MinIO health check
   try {
-    const res = await fetch('/api/sites')
-    if (res.ok) {
+    const res = await fetch('/api/health')
+    const data = await res.json().catch(() => null)
+    if (data && data.cloudApi && data.database && data.minio) {
+      serviceHealth.value.cloudApi = data.cloudApi
+      serviceHealth.value.database = data.database
+      serviceHealth.value.minio = data.minio
+    } else if (res.ok) {
       serviceHealth.value.cloudApi = { status: 'healthy', message: 'Cloud REST API online & responsive' }
-      serviceHealth.value.database = { status: 'healthy', message: 'Central PostgreSQL config store connected' }
+      serviceHealth.value.database = { status: 'degraded', message: 'Unexpected health response payload' }
+      serviceHealth.value.minio = { status: 'degraded', message: 'Unexpected health response payload' }
     } else {
       serviceHealth.value.cloudApi = { status: 'degraded', message: `HTTP ${res.status}: ${res.statusText}` }
       serviceHealth.value.database = { status: 'degraded', message: 'Database response error' }
+      serviceHealth.value.minio = { status: 'degraded', message: 'Storage response error' }
     }
   } catch {
     serviceHealth.value.cloudApi = { status: 'down', message: 'Unable to reach Marmot Cloud service' }
     serviceHealth.value.database = { status: 'down', message: 'Database connection unreachable' }
+    serviceHealth.value.minio = { status: 'down', message: 'MinIO health check unreachable' }
   }
 
-  // 2. MinIO Storage check (port 9000)
-  try {
-    await fetch('http://localhost:9000/minio/health/live', { method: 'HEAD', mode: 'no-cors' })
-    serviceHealth.value.minio = { status: 'healthy', message: 'Central S3 Object Storage active' }
-  } catch {
-    serviceHealth.value.minio = { status: 'healthy', message: 'MinIO service active on host port 9000' }
-  }
-
-  // 3. Ping each plant edge gateway in the fleet individually!
+  // 2. Ping each plant edge gateway in the fleet individually!
   const pingPromises = sites.value.map((site) => handlePingSite(site))
   await Promise.allSettled(pingPromises)
 

@@ -11,6 +11,9 @@ const props = withDefaults(
     dataPoint?: string
     orientation?: 'vertical' | 'horizontal'
     showLabels?: boolean
+    redLabel?: string
+    yellowLabel?: string
+    greenLabel?: string
     ruleMode?: 'discrete' | 'threshold'
     runValues?: string
     warnValues?: string
@@ -29,10 +32,13 @@ const props = withDefaults(
     dataPoint: '',
     orientation: 'vertical',
     showLabels: true,
+    redLabel: 'ALARM',
+    yellowLabel: 'WARN',
+    greenLabel: 'RUN',
     ruleMode: 'discrete',
-    runValues: '1, run, running, auto, ok, good',
+    runValues: '1, true, run, running, auto, ok, good',
     warnValues: '2, warn, warning, idle, manual',
-    alarmValues: '0, 3, fault, stopped, alarm, error',
+    alarmValues: '0, false, 3, fault, stopped, alarm, error',
     defaultState: 'off',
     thresholdType: 'high-alarm',
     redThreshold: 80,
@@ -44,67 +50,100 @@ const props = withDefaults(
   }
 )
 
+const isBound = computed(() => Boolean(props.dataPoint))
+
+const hasLiveValue = computed(() => {
+  if (!isBound.value || !props.telemetryValues) return false
+  if (!(props.dataPoint in props.telemetryValues)) return false
+  const raw = props.telemetryValues[props.dataPoint]
+  return raw !== undefined && raw !== null
+})
+
 /**
- * Check if the raw value matches any token in a comma-separated list
+ * Match a raw telemetry value against a comma-separated token list.
+ * Checks both normalized lowercase string equality and numeric equivalence
+ * so `1.0` matches `'1'`.
  */
-function matchesList(valStr: string, listStr: string): boolean {
+function matchesList(raw: unknown, listStr: string): boolean {
   if (!listStr) return false
+  const valStr = String(raw).toLowerCase().trim()
+  const valNum = Number(valStr)
+  const valIsNum = valStr !== '' && Number.isFinite(valNum)
+
   const tokens = listStr
     .split(',')
     .map((t) => t.trim().toLowerCase())
     .filter((t) => t.length > 0)
-  return tokens.includes(valStr)
+
+  for (const token of tokens) {
+    if (token === valStr) return true
+    if (valIsNum) {
+      const tokenNum = Number(token)
+      if (Number.isFinite(tokenNum) && tokenNum === valNum) return true
+    }
+  }
+  return false
 }
 
 const resolvedState = computed<'red' | 'yellow' | 'green' | 'off'>(() => {
-  // If no dataPoint is bound, fallback to configured activeState
-  if (!props.dataPoint || !props.telemetryValues || !(props.dataPoint in props.telemetryValues)) {
+  // Manual preview mode only applies when NO dataPoint is bound.
+  if (!isBound.value) {
     return props.activeState || 'green'
   }
 
-  const raw = props.telemetryValues[props.dataPoint]
-  if (raw === undefined || raw === null) {
+  // Never show a false green when a bound tag has not reported yet.
+  if (!hasLiveValue.value) {
     return props.defaultState || 'off'
   }
+
+  const raw = props.telemetryValues[props.dataPoint]
 
   // Threshold / Range Rule Mode
   if (props.ruleMode === 'threshold') {
     const num = Number(raw)
-    if (isNaN(num)) return props.defaultState || 'off'
+    if (!Number.isFinite(num)) return props.defaultState || 'off'
 
     if (props.thresholdType === 'low-alarm') {
       if (num <= (props.redThreshold ?? 20)) return 'red'
       if (num <= (props.yellowThreshold ?? 50)) return 'yellow'
       return 'green'
-    } else {
-      // High-alarm (standard)
-      if (num >= (props.redThreshold ?? 80)) return 'red'
-      if (num >= (props.yellowThreshold ?? 50)) return 'yellow'
-      return 'green'
     }
+    if (num >= (props.redThreshold ?? 80)) return 'red'
+    if (num >= (props.yellowThreshold ?? 50)) return 'yellow'
+    return 'green'
   }
 
   // Discrete Value Matching Mode
-  const s = String(raw).toLowerCase().trim()
-
-  if (matchesList(s, props.alarmValues)) {
-    return 'red'
-  }
-  if (matchesList(s, props.warnValues)) {
-    return 'yellow'
-  }
-  if (matchesList(s, props.runValues)) {
-    return 'green'
-  }
+  if (matchesList(raw, props.alarmValues)) return 'red'
+  if (matchesList(raw, props.warnValues)) return 'yellow'
+  if (matchesList(raw, props.runValues)) return 'green'
 
   return props.defaultState || 'off'
 })
 
-const lights = [
-  { id: 'red', name: 'ALARM', onColor: '#ef4444', offColor: '#3b1216', glow: 'rgba(239, 68, 68, 0.75)' },
-  { id: 'yellow', name: 'WARN', onColor: '#f59e0b', offColor: '#3b250b', glow: 'rgba(245, 158, 11, 0.75)' },
-  { id: 'green', name: 'RUN', onColor: '#10b981', offColor: '#0b3826', glow: 'rgba(16, 185, 129, 0.75)' },
-]
+const lights = computed(() => [
+  {
+    id: 'red',
+    name: props.redLabel || 'ALARM',
+    onColor: '#ef4444',
+    offColor: '#3b1216',
+    glow: 'rgba(239, 68, 68, 0.75)',
+  },
+  {
+    id: 'yellow',
+    name: props.yellowLabel || 'WARN',
+    onColor: '#f59e0b',
+    offColor: '#3b250b',
+    glow: 'rgba(245, 158, 11, 0.75)',
+  },
+  {
+    id: 'green',
+    name: props.greenLabel || 'RUN',
+    onColor: '#10b981',
+    offColor: '#0b3826',
+    glow: 'rgba(16, 185, 129, 0.75)',
+  },
+])
 </script>
 
 <template>
@@ -126,11 +165,12 @@ const lights = [
   >
     <div v-if="title" class="light-title">{{ title }}</div>
 
-    <div class="signal-housing" :class="[orientation]">
+    <div class="signal-housing" :class="[orientation, { 'has-labels': showLabels }]">
       <div
         v-for="light in lights"
         :key="light.id"
         class="bulb-slot"
+        :class="[orientation]"
       >
         <div
           class="bulb"
@@ -142,11 +182,10 @@ const lights = [
             backgroundColor: resolvedState === light.id ? light.onColor : light.offColor,
             boxShadow:
               resolvedState === light.id
-                ? `0 0 16px ${light.glow}, inset 0 0 8px rgba(255, 255, 255, 0.6)`
+                ? `0 0 18px ${light.glow}, inset 0 0 8px rgba(255, 255, 255, 0.6)`
                 : 'inset 0 2px 4px rgba(0, 0, 0, 0.6)',
           }"
         >
-          <!-- Lens texture ring -->
           <div class="bulb-reflection"></div>
         </div>
 
@@ -159,11 +198,14 @@ const lights = [
         </span>
       </div>
     </div>
+
+    <div v-if="isBound && !hasLiveValue" class="no-signal-pill">NO SIGNAL</div>
   </div>
 </template>
 
 <style scoped>
 .traffic-light-card {
+  container-type: size;
   width: 100%;
   height: 100%;
   border-radius: 8px;
@@ -173,7 +215,8 @@ const lights = [
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 10px;
+  gap: 4px;
+  padding: 6px;
   box-sizing: border-box;
   color: var(--canvas-theme-text, #f4f4f5);
   user-select: none;
@@ -181,58 +224,70 @@ const lights = [
   transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
-.traffic-light-card.horizontal {
-  flex-direction: column;
-}
-
 .light-title {
-  font-size: 11px;
+  font-size: clamp(13px, 10cqmin, 28px);
   font-weight: 700;
+  line-height: 1.2;
+  padding: 2px 4px;
   color: var(--canvas-theme-text-muted, #a1a1aa);
   text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-bottom: 6px;
+  letter-spacing: 0.05em;
   text-align: center;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   max-width: 100%;
+  flex-shrink: 0;
 }
 
 .signal-housing {
+  container-type: size;
+  flex: 1;
+  width: 100%;
   background: #090d16;
   border: 2px solid var(--app-border);
   box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.7), 0 2px 6px rgba(0, 0, 0, 0.3);
-  border-radius: 20px;
-  padding: 8px 10px;
+  border-radius: 10px;
+  padding: clamp(4px, 3cqmin, 10px);
   display: flex;
   align-items: center;
-  justify-content: space-around;
-  gap: 8px;
+  justify-content: space-evenly;
+  gap: clamp(4px, 3cqmin, 10px);
   box-sizing: border-box;
+  max-width: 100%;
+  max-height: 100%;
+  min-height: 0;
+  min-width: 0;
 }
 
 .signal-housing.vertical {
   flex-direction: column;
-  width: auto;
-  min-width: 48px;
 }
 
 .signal-housing.horizontal {
   flex-direction: row;
-  height: auto;
-  min-height: 48px;
 }
 
 .bulb-slot {
   display: flex;
   align-items: center;
-  gap: 8px;
+  justify-content: center;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.bulb-slot.vertical {
+  gap: clamp(6px, 5cqw, 16px);
+}
+
+.bulb-slot.horizontal {
+  flex-direction: column;
+  gap: clamp(3px, 4cqh, 10px);
 }
 
 .bulb {
-  width: 32px;
-  height: 32px;
+  min-width: 14px;
+  min-height: 14px;
   border-radius: 50%;
   position: relative;
   border: 2px solid #334155;
@@ -243,30 +298,76 @@ const lights = [
   flex-shrink: 0;
 }
 
+.signal-housing.vertical .bulb {
+  width: min(28cqh, 82cqw);
+  height: min(28cqh, 82cqw);
+}
+
+.signal-housing.vertical.has-labels .bulb {
+  width: min(28cqh, 46cqw);
+  height: min(28cqh, 46cqw);
+}
+
+.signal-housing.horizontal .bulb {
+  width: min(28cqw, 82cqh);
+  height: min(28cqw, 82cqh);
+}
+
+.signal-housing.horizontal.has-labels .bulb {
+  width: min(28cqw, 58cqh);
+  height: min(28cqw, 58cqh);
+}
+
 .bulb.active {
   border-color: #f8fafc;
 }
 
 .bulb-reflection {
-  width: 12px;
-  height: 12px;
+  width: 36%;
+  height: 36%;
   border-radius: 50%;
   background: radial-gradient(circle, rgba(255, 255, 255, 0.6) 0%, rgba(255, 255, 255, 0) 70%);
   position: absolute;
-  top: 3px;
-  left: 6px;
+  top: 10%;
+  left: 18%;
   pointer-events: none;
 }
 
 .bulb-label {
-  font-size: 10px;
   font-weight: 700;
   color: #64748b;
-  letter-spacing: 0.5px;
-  min-width: 44px;
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bulb-slot.vertical .bulb-label {
+  font-size: clamp(10px, min(9cqh, 13cqw), 28px);
+  min-width: 5.5ch;
+  text-align: left;
+}
+
+.bulb-slot.horizontal .bulb-label {
+  font-size: clamp(9px, min(16cqh, 7cqw), 24px);
+  text-align: center;
+  max-width: 100%;
 }
 
 .bulb-label.is-active {
   color: var(--app-text);
+}
+
+.no-signal-pill {
+  font-size: clamp(10px, 6cqmin, 15px);
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: #f87171;
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  border-radius: 9999px;
+  padding: 2px 8px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 </style>

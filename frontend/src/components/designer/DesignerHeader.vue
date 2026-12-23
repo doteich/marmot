@@ -12,7 +12,6 @@ import {
   iconComputerSettings,
   iconFilePlus,
   iconDownload,
-  iconUpload,
   iconChevronDownSmall,
   iconMediaPlay,
   iconEye,
@@ -20,15 +19,16 @@ import {
   iconUser,
   iconCheck,
   iconFolder,
-  iconArchive,
 } from '@sit-onyx/icons'
 import { useDesigner } from '@/composables/useDesigner'
 import { useTheme } from '@/composables/useTheme'
+import { useAuth } from '@/composables/useAuth'
 import { useTelemetryCoordinator } from '@/composables/useTelemetryCoordinator'
 import { useDashboards, toWritePayload } from '@/composables/useDashboards'
 import SaveDashboardModal from './SaveDashboardModal.vue'
 
 const router = useRouter()
+const { currentUser, authEnforced } = useAuth()
 
 const {
   dashboard,
@@ -40,8 +40,6 @@ const {
   resetZoom,
   isPickerActive,
   isPreviewMode,
-  exportJson,
-  importJson,
   resetDashboard,
   isDirty,
   savedDashboardId,
@@ -62,7 +60,6 @@ const {
 
 // Dropdown submenu state: 'app' | 'view' | 'settings' | null
 const activeMenu = ref<'app' | 'view' | 'settings' | null>(null)
-const fileInputRef = ref<HTMLInputElement | null>(null)
 
 function toggleMenu(menu: 'app' | 'view' | 'settings') {
   activeMenu.value = activeMenu.value === menu ? null : menu
@@ -105,18 +102,6 @@ onUnmounted(() => {
 watch(isPreviewMode, (preview) => {
   configureAutoRefresh(preview ? 10 : 0)
 })
-
-function handleExportJson() {
-  const json = exportJson()
-  const blob = new Blob([json], { type: 'application/json' })
-  const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `${dashboard.name.toLowerCase().replace(/\s+/g, '-')}.json`
-  a.click()
-  URL.revokeObjectURL(url)
-  closeMenu()
-}
 
 /* -------------------------------------------------------------------------- */
 /* Dashboard persistence                                                      */
@@ -228,25 +213,6 @@ function handleNewDashboard() {
   closeMenu()
 }
 
-function triggerFileInput() {
-  closeMenu()
-  fileInputRef.value?.click()
-}
-
-function handleFileImport(e: Event) {
-  const file = (e.target as HTMLInputElement).files?.[0]
-  if (!file) return
-  const reader = new FileReader()
-  reader.onload = (event) => {
-    const text = event.target?.result as string
-    if (text) {
-      importJson(text)
-    }
-  }
-  reader.readAsText(file)
-  ;(e.target as HTMLInputElement).value = ''
-}
-
 function navigateToAdmin() {
   router.push('/admin')
   closeMenu()
@@ -352,35 +318,8 @@ function handleResolutionChange(e: Event) {
               <span class="menu-item-desc">Rename, change plant or description</span>
             </div>
           </button>
-
-          <div class="menu-separator"></div>
-
-          <button class="menu-item" @click="handleExportJson">
-            <OnyxIcon :icon="iconArchive" class="menu-item-icon" />
-            <div class="menu-item-body">
-              <span class="menu-item-title">Export JSON</span>
-              <span class="menu-item-desc">Download dashboard definition</span>
-            </div>
-          </button>
-
-          <button class="menu-item" @click="triggerFileInput">
-            <OnyxIcon :icon="iconUpload" class="menu-item-icon" />
-            <div class="menu-item-body">
-              <span class="menu-item-title">Import JSON</span>
-              <span class="menu-item-desc">Load definition from file</span>
-            </div>
-          </button>
         </div>
       </div>
-
-      <!-- Hidden file input for JSON import -->
-      <input
-        ref="fileInputRef"
-        type="file"
-        accept=".json,application/json"
-        style="display: none"
-        @change="handleFileImport"
-      />
 
       <span class="document-slash">/</span>
 
@@ -571,8 +510,10 @@ function handleResolutionChange(e: Event) {
               <OnyxIcon :icon="iconUser" />
             </div>
             <div class="user-details">
-              <span class="user-name">Dev Administrator</span>
-              <span class="user-role">Full Access (Local Dev)</span>
+              <span class="user-name">{{ currentUser.name }}</span>
+              <span class="user-role">
+                {{ currentUser.roles.join(', ') }}{{ authEnforced ? '' : ' (Auth Off)' }}
+              </span>
             </div>
           </div>
         </div>

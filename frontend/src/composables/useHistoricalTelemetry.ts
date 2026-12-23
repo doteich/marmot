@@ -30,6 +30,9 @@ export interface HistoryQueryOptions {
   to?: string // e.g. 'now' or ISO string
   bucket?: string // 'auto', 'raw', '10s', '1m', '5m', '15m', '1h'
   agg?: string // 'avg', 'min', 'max', 'sum', 'count'
+  limit?: number // max number of newest points/buckets to return
+  signal?: AbortSignal // optional external cancellation signal
+  timeoutMs?: number // request timeout (defaults to 15000ms)
 }
 
 /**
@@ -47,17 +50,43 @@ export async function fetchTelemetryHistory(
   if (options.to) params.set('to', options.to)
   if (options.bucket) params.set('bucket', options.bucket)
   if (options.agg) params.set('agg', options.agg)
+  if (options.limit && options.limit > 0) {
+    params.set('limit', String(Math.floor(options.limit)))
+  }
+
+  const controller = new AbortController()
+  const timeoutMs = options.timeoutMs ?? 15_000
+  const timeoutTimer = setTimeout(() => {
+    controller.abort()
+  }, timeoutMs)
+
+  const onExternalAbort = () => controller.abort()
+  if (options.signal) {
+    if (options.signal.aborted) {
+      clearTimeout(timeoutTimer)
+      controller.abort()
+    } else {
+      options.signal.addEventListener('abort', onExternalAbort, { once: true })
+    }
+  }
 
   try {
-    const res = await fetch(`/api/telemetry/history?${params.toString()}`)
+    const res = await fetch(`/api/telemetry/history?${params.toString()}`, {
+      signal: controller.signal,
+    })
     if (!res.ok) {
       throw new Error(`HTTP error ${res.status}: ${res.statusText}`)
     }
     const data: HistoryResponse = await res.json()
     return data.series?.[0] || null
   } catch (err) {
-    console.warn(`[History] Direct fetch failed for ${datapointId}:`, err)
+    if (!options.signal?.aborted) {
+      console.warn(`[History] Direct fetch failed for ${datapointId}:`, err)
+    }
     throw err
+  } finally {
+    clearTimeout(timeoutTimer)
+    options.signal?.removeEventListener('abort', onExternalAbort)
   }
 }
 

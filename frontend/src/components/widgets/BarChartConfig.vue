@@ -22,6 +22,21 @@ function updateProp(key: string, value: unknown) {
   })
 }
 
+function handleDataPointChange(dpId: string) {
+  const nextProps: Record<string, unknown> = {
+    ...props.component.props,
+    dataPoint: dpId,
+  }
+  if (dpId) {
+    const dp = availableDataPoints.value.find((d) => d.dataPointId === dpId)
+    const currentUnit = String(props.component.props.unit ?? '').trim()
+    if (dp?.unit && (!currentUnit || currentUnit === 'pcs')) {
+      nextProps.unit = dp.unit
+    }
+  }
+  updateComponent(props.component.id, { props: nextProps })
+}
+
 const colorPresets = [
   { label: 'Emerald', color: '#10b981' },
   { label: 'Sky Blue', color: '#0284c7' },
@@ -32,7 +47,7 @@ const colorPresets = [
 </script>
 
 <template>
-  <div class="bar-chart-config">
+  <div class="marmot-config-stack">
     <div class="section-card">
       <div class="section-title">Telemetry Binding</div>
 
@@ -51,7 +66,7 @@ const colorPresets = [
         <select
           :value="component.props.dataPoint || ''"
           class="inspector-select"
-          @change="updateProp('dataPoint', ($event.target as HTMLSelectElement).value)"
+          @change="handleDataPointChange(($event.target as HTMLSelectElement).value)"
         >
           <option value="">-- Select Datapoint --</option>
           <optgroup
@@ -110,14 +125,27 @@ const colorPresets = [
         </div>
       </div>
 
-      <div class="form-row">
-        <label>Unit</label>
-        <input
-          :value="component.props.unit || ''"
-          placeholder="e.g. pcs, kg, units"
-          class="inspector-input"
-          @input="updateProp('unit', ($event.target as HTMLInputElement).value)"
-        />
+      <div class="grid-2x2">
+        <div class="field-item">
+          <label>Unit</label>
+          <input
+            :value="component.props.unit || ''"
+            placeholder="e.g. pcs, kg, units"
+            class="inspector-input"
+            @input="updateProp('unit', ($event.target as HTMLInputElement).value)"
+          />
+        </div>
+        <div class="field-item">
+          <label>Max Bars</label>
+          <input
+            :value="component.props.maxBars ?? 24"
+            type="number"
+            min="4"
+            max="100"
+            class="inspector-input"
+            @input="updateProp('maxBars', Math.max(4, Math.min(100, Number(($event.target as HTMLInputElement).value) || 24)))"
+          />
+        </div>
       </div>
     </div>
 
@@ -159,7 +187,7 @@ const colorPresets = [
           </select>
         </div>
 
-        <div class="field-item" v-if="component.props.showTargetLine">
+        <div v-if="component.props.showTargetLine" class="field-item">
           <label>Target Value</label>
           <input
             :value="component.props.targetValue"
@@ -195,8 +223,8 @@ const colorPresets = [
       </div>
 
       <div
-        class="form-row"
         v-if="component.props.backgroundColor && !['glass', 'solid', 'surface', 'transparent', 'glass-dark', 'glass-light'].includes(component.props.backgroundColor as string)"
+        class="form-row"
       >
         <label>Custom Color</label>
         <div class="color-row">
@@ -218,120 +246,3 @@ const colorPresets = [
     </div>
   </div>
 </template>
-
-<style scoped>
-.bar-chart-config {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  width: 100%;
-  box-sizing: border-box;
-}
-
-.section-card {
-  background: var(--app-surface-subtle);
-  border: 1px solid var(--app-border);
-  border-radius: 8px;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  box-sizing: border-box;
-}
-
-.section-title {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--app-text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
-.grid-2x2 {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-
-.field-item {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.field-item label,
-.form-row label {
-  font-size: 11px;
-  color: var(--app-text-muted);
-}
-
-.inspector-input,
-.inspector-select {
-  background: var(--app-input-bg);
-  border: 1px solid var(--app-input-border);
-  border-radius: 6px;
-  color: var(--app-text);
-  font-size: 12px;
-  padding: 6px 8px;
-  outline: none;
-  box-sizing: border-box;
-  width: 100%;
-  transition: border-color 0.15s ease;
-}
-
-.inspector-input:focus,
-.inspector-select:focus {
-  border-color: var(--app-accent);
-}
-
-.form-row {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.color-presets {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.color-btn {
-  width: 22px;
-  height: 22px;
-  border-radius: 4px;
-  border: 2px solid transparent;
-  cursor: pointer;
-  transition: transform 0.1s ease;
-}
-
-.color-btn:hover {
-  transform: scale(1.1);
-}
-
-.color-btn.active {
-  border-color: #f8fafc;
-}
-
-.hex-input {
-  flex: 1;
-}
-
-.color-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-}
-
-.color-picker {
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: 1px solid var(--app-border);
-  border-radius: 4px;
-  cursor: pointer;
-  background: transparent;
-  flex-shrink: 0;
-}
-</style>

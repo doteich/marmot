@@ -3,10 +3,11 @@ export { default as BarChartConfig } from './BarChartConfig.vue'
 </script>
 
 <script setup lang="ts">
-import { ref, computed, toRef, onMounted, onBeforeUnmount, watch } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { Chart, type ChartConfiguration } from 'chart.js'
 import { getChartThemeColors } from '@/plugins/chart'
-import { useHistoricalTelemetry, type HistoryPoint } from '@/composables/useHistoricalTelemetry'
+import { fetchTelemetryHistory, type HistoryPoint } from '@/composables/useHistoricalTelemetry'
+import { useTelemetryCoordinator } from '@/composables/useTelemetryCoordinator'
 
 const props = withDefaults(
   defineProps<{
@@ -16,6 +17,7 @@ const props = withDefaults(
     barColor?: string
     interval?: string // '5m', '10m', '15m', '30m', '1h', '4h', '8h', '24h'
     calcMode?: 'delta' | 'sum' | 'avg' | 'max'
+    maxBars?: number
     targetValue?: number
     showTargetLine?: boolean
     backgroundColor?: string
@@ -29,6 +31,7 @@ const props = withDefaults(
     barColor: '#10b981',
     interval: '1h',
     calcMode: 'delta',
+    maxBars: 24,
     targetValue: undefined,
     showTargetLine: false,
     backgroundColor: '',
@@ -43,24 +46,92 @@ const canvasWrapperRef = ref<HTMLDivElement | null>(null)
 let chartInstance: Chart | null = null
 let resizeObserver: ResizeObserver | null = null
 
-const dataPointRef = toRef(props, 'dataPoint')
-const { points: historicalPoints, metadata, isLoading } = useHistoricalTelemetry(dataPointRef)
+const { timeRange, onRefresh } = useTelemetryCoordinator()
 
-const activeUnit = computed(() => props.unit || metadata.value.unit || '')
+const seriesPoints = ref<HistoryPoint[]>([])
+const seriesMetadata = ref<{ name?: string; unit?: string }>({})
+const isLoading = ref(false)
+const fetchError = ref<string | null>(null)
+let fetchSeq = 0
+let activeAbortController: AbortController | null = null
+
+const safeMaxBars = computed(() => {
+  const n = Math.round(Number(props.maxBars))
+  if (!Number.isFinite(n) || n <= 0) return 24
+  return Math.max(4, Math.min(100, n))
+})
+
+const activeUnit = computed(() => props.unit || seriesMetadata.value.unit || '')
 
 /**
- * Convert interval string to milliseconds
+ * Fetch bucketed data directly from TimescaleDB using this widget's own
+ * `interval` and `calcMode` aggregation instead of re-aggregating the
+ * coordinator's pre-bucketed `agg=avg` points.
  */
-function parseIntervalMs(intervalStr: string): number {
-  const match = intervalStr.match(/^(\d+)([mhd])$/)
-  if (!match) return 3600 * 1000 // default 1h
-  const val = parseInt(match[1] || '1', 10)
-  const unit = match[2]
-  if (unit === 'm') return val * 60 * 1000
-  if (unit === 'h') return val * 3600 * 1000
-  if (unit === 'd') return val * 86400 * 1000
-  return 3600 * 1000
+async function loadBars(fromAutoRefresh = false) {
+  const dp = props.dataPoint
+  if (!dp) {
+    activeAbortController?.abort()
+    activeAbortController = null
+    seriesPoints.value = []
+    seriesMetadata.value = {}
+    fetchError.value = null
+    isLoading.value = false
+    return
+  }
+
+  // Skip overlapping background polls while a request is still in flight
+  if (fromAutoRefresh && isLoading.value) return
+
+  activeAbortController?.abort()
+  const controller = new AbortController()
+  activeAbortController = controller
+
+  const seq = ++fetchSeq
+  isLoading.value = true
+  fetchError.value = null
+
+  try {
+    const series = await fetchTelemetryHistory(dp, {
+      from: timeRange.value || '1h',
+      bucket: props.interval || '1h',
+      agg: props.calcMode || 'delta',
+      limit: safeMaxBars.value,
+      signal: controller.signal,
+      timeoutMs: 15_000,
+    })
+    if (seq !== fetchSeq) return
+    const pts = series?.points || []
+    seriesPoints.value = pts.length > safeMaxBars.value ? pts.slice(-safeMaxBars.value) : pts
+    seriesMetadata.value = {
+      name: series?.dataPointName,
+      unit: series?.unit,
+    }
+  } catch (err) {
+    const isAbort =
+      controller.signal.aborted ||
+      (err instanceof DOMException && err.name === 'AbortError')
+    if (isAbort || seq !== fetchSeq) return
+    fetchError.value = err instanceof Error ? err.message : 'Failed to load bar chart data'
+  } finally {
+    if (seq === fetchSeq) {
+      activeAbortController = null
+      isLoading.value = false
+    }
+  }
 }
+
+watch(
+  [() => props.dataPoint, () => props.interval, () => props.calcMode, safeMaxBars, timeRange],
+  () => {
+    void loadBars(false)
+  },
+  { immediate: true }
+)
+
+const unsubscribeRefresh = onRefresh(() => {
+  void loadBars(true)
+})
 
 interface BucketData {
   label: string
@@ -69,80 +140,30 @@ interface BucketData {
   count: number
 }
 
-/**
- * Calculate bucket deltas (last - first) or aggregates based on selected interval
- */
 const bucketedData = computed<BucketData[]>(() => {
-  const raw = historicalPoints.value
+  const raw = seriesPoints.value
   if (!raw || raw.length === 0) return []
 
-  const intervalMs = parseIntervalMs(props.interval || '1h')
   const mode = props.calcMode || 'delta'
+  const intervalStr = props.interval || '1h'
+  const isDaily = intervalStr === '24h' || intervalStr === '1d'
 
-  // Sort raw points chronologically
   const sorted = [...raw].sort(
     (a, b) => new Date(a.time).getTime() - new Date(b.time).getTime()
   )
 
-  // Map points into bucket bins
-  const bucketsMap = new Map<number, HistoryPoint[]>()
-  for (const pt of sorted) {
-    const t = new Date(pt.time).getTime()
-    const bucketStart = Math.floor(t / intervalMs) * intervalMs
-    if (!bucketsMap.has(bucketStart)) {
-      bucketsMap.set(bucketStart, [])
-    }
-    bucketsMap.get(bucketStart)!.push(pt)
-  }
-
-  const result: BucketData[] = []
-  const sortedBucketKeys = Array.from(bucketsMap.keys()).sort((a, b) => a - b)
-
+  const firstTime = new Date(sorted[0]!.time).getTime()
+  const lastTime = new Date(sorted[sorted.length - 1]!.time).getTime()
   const spansMultipleDays =
-    sortedBucketKeys.length > 1 &&
-    (sortedBucketKeys[sortedBucketKeys.length - 1]! - sortedBucketKeys[0]! > 18 * 3600 * 1000 ||
-      new Date(sortedBucketKeys[0]!).toDateString() !==
-        new Date(sortedBucketKeys[sortedBucketKeys.length - 1]!).toDateString())
+    sorted.length > 1 &&
+    (lastTime - firstTime > 18 * 3600 * 1000 ||
+      new Date(firstTime).toDateString() !== new Date(lastTime).toDateString())
 
-  for (let i = 0; i < sortedBucketKeys.length; i++) {
-    const bStart = sortedBucketKeys[i]!
-    const pts = bucketsMap.get(bStart)!
-    let val = 0
-
-    if (mode === 'delta') {
-      if (pts.length >= 2) {
-        const lastVal = pts[pts.length - 1]!.max ?? pts[pts.length - 1]!.value
-        const firstVal = pts[0]!.min ?? pts[0]!.value
-        val = lastVal - firstVal
-      } else if (pts.length === 1) {
-        const p = pts[0]!
-        if (p.max !== undefined && p.min !== undefined && p.count && p.count > 1) {
-          // Pre-aggregated bucket: delta produced during this bucket is max - min
-          val = p.max - p.min
-        } else if (i > 0) {
-          // Single measurement: delta is difference from the previous bar's latest value
-          const prevPts = bucketsMap.get(sortedBucketKeys[i - 1]!)!
-          const prevLast = prevPts[prevPts.length - 1]!
-          const prevVal = prevLast.max ?? prevLast.value
-          val = p.value - prevVal
-        } else {
-          val = p.value
-        }
-      }
-      // Industrial counters wrap/reset check: clamp negative jumps to zero
-      if (val < 0) val = Math.max(0, pts[pts.length - 1]!.value)
-    } else if (mode === 'sum') {
-      val = pts.reduce((acc, p) => acc + p.value, 0)
-    } else if (mode === 'max') {
-      val = Math.max(...pts.map((p) => (p.max !== undefined ? p.max : p.value)))
-    } else {
-      // Average
-      val = pts.reduce((acc, p) => acc + p.value, 0) / pts.length
-    }
-
-    const d = new Date(bStart)
+  return sorted.map((pt) => {
+    const timestamp = new Date(pt.time).getTime()
+    const d = new Date(timestamp)
     let label = ''
-    if (intervalMs >= 86400 * 1000) {
+    if (isDaily) {
       label = d.toLocaleDateString([], { day: '2-digit', month: '2-digit' })
     } else if (spansMultipleDays) {
       const datePart = d.toLocaleDateString([], { day: '2-digit', month: '2-digit' })
@@ -152,15 +173,16 @@ const bucketedData = computed<BucketData[]>(() => {
       label = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
     }
 
-    result.push({
-      label,
-      timestamp: bStart,
-      value: Math.round(val * 100) / 100,
-      count: pts.length,
-    })
-  }
+    // Clamp negative jumps caused by industrial counter wraps/resets
+    const rawVal = mode === 'delta' ? Math.max(0, pt.value) : pt.value
 
-  return result
+    return {
+      label,
+      timestamp,
+      value: Math.round(rawVal * 100) / 100,
+      count: pt.count ?? 1,
+    }
+  })
 })
 
 const latestValue = computed(() => {
@@ -168,8 +190,23 @@ const latestValue = computed(() => {
   return bucketedData.value[bucketedData.value.length - 1]?.value ?? null
 })
 
-const totalValue = computed(() => {
+const summaryLabel = computed(() => {
+  if (props.calcMode === 'avg') return 'Avg'
+  if (props.calcMode === 'max') return 'Peak'
+  return 'Total'
+})
+
+const summaryValue = computed(() => {
   if (bucketedData.value.length === 0) return 0
+  if (props.calcMode === 'avg') {
+    return (
+      bucketedData.value.reduce((acc, b) => acc + b.value, 0) /
+      bucketedData.value.length
+    )
+  }
+  if (props.calcMode === 'max') {
+    return Math.max(...bucketedData.value.map((b) => b.value))
+  }
   return bucketedData.value.reduce((acc, b) => acc + b.value, 0)
 })
 
@@ -400,6 +437,9 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  unsubscribeRefresh()
+  activeAbortController?.abort()
+  activeAbortController = null
   window.removeEventListener('resize', syncChartSize)
   if (resizeObserver) {
     resizeObserver.disconnect()
@@ -432,7 +472,7 @@ onBeforeUnmount(() => {
       <div class="header-meta">
         <span class="chart-title">{{ title }}</span>
         <span class="chart-tag">
-          {{ metadata.name || '' }} ({{ interval }} {{ calcMode }})
+          {{ seriesMetadata.name || '' }} ({{ interval }} {{ calcMode }})
         </span>
       </div>
 
@@ -446,9 +486,9 @@ onBeforeUnmount(() => {
         </div>
 
         <div class="readout-block">
-          <span class="readout-label">Total</span>
+          <span class="readout-label">{{ summaryLabel }}</span>
           <span class="readout-val">
-            {{ totalValue.toFixed(0) }} <span class="readout-unit">{{ activeUnit }}</span>
+            {{ summaryValue.toFixed(0) }} <span class="readout-unit">{{ activeUnit }}</span>
           </span>
         </div>
 
@@ -460,7 +500,10 @@ onBeforeUnmount(() => {
     <div ref="canvasWrapperRef" class="chart-canvas-wrapper">
       <canvas ref="canvasRef"></canvas>
 
-      <div v-if="bucketedData.length === 0" class="empty-overlay">
+      <div v-if="fetchError" class="empty-overlay is-error">
+        <span>{{ fetchError }}</span>
+      </div>
+      <div v-else-if="bucketedData.length === 0 && !isLoading" class="empty-overlay">
         <span v-if="!dataPoint">Select a Data Point in Properties</span>
         <span v-else>No throughput / bucket data recorded for {{ interval }}</span>
       </div>
@@ -582,6 +625,12 @@ onBeforeUnmount(() => {
   font-size: 12px;
   color: var(--app-text-muted);
   pointer-events: none;
+  text-align: center;
+  padding: 0 12px;
+}
+
+.empty-overlay.is-error {
+  color: #f87171;
 }
 
 @keyframes pulse {
