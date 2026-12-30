@@ -2,7 +2,6 @@ package edge
 
 import (
 	"encoding/json"
-	"fmt"
 	"log/slog"
 	"time"
 
@@ -25,7 +24,13 @@ func NewMqttSubscriber(brokerURL, clientID, topic string, hub *Hub, tracker *Cat
 	opts.SetKeepAlive(30 * time.Second)
 	opts.SetPingTimeout(10 * time.Second)
 	opts.SetAutoReconnect(true)
+	opts.SetConnectRetry(true)
+	opts.SetConnectRetryInterval(3 * time.Second)
 	opts.SetMaxReconnectInterval(5 * time.Second)
+
+	opts.SetReconnectingHandler(func(_ mqtt.Client, _ *mqtt.ClientOptions) {
+		logger.Info("reconnecting to MQTT broker", "broker", brokerURL)
+	})
 
 	opts.SetOnConnectHandler(func(c mqtt.Client) {
 		logger.Info("connected to MQTT broker", "broker", brokerURL)
@@ -50,9 +55,12 @@ func NewMqttSubscriber(brokerURL, clientID, topic string, hub *Hub, tracker *Cat
 	opts.SetDefaultPublishHandler(sub.handleMessage)
 
 	client := mqtt.NewClient(opts)
-	if token := client.Connect(); token.Wait() && token.Error() != nil {
-		return nil, fmt.Errorf("failed to initiate MQTT connection: %w", token.Error())
-	}
+	token := client.Connect()
+	go func() {
+		if token.Wait() && token.Error() != nil {
+			logger.Warn("initial MQTT connect failed (will retry)", "broker", brokerURL, "error", token.Error())
+		}
+	}()
 
 	sub.client = client
 	return sub, nil

@@ -1,0 +1,6 @@
+.env
+.env.*
+*.exe
+.git
+.DS_Store
+tmp/

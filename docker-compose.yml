@@ -48,9 +48,9 @@ services:
       /usr/bin/mc alias set myminio http://minio:9000 $${MINIO_ROOT_USER:-minioadmin} $${MINIO_ROOT_PASSWORD:-minioadmin};
       /usr/bin/mc mb --ignore-existing myminio/dashboards;
       /usr/bin/mc mb --ignore-existing myminio/svgs;
-      /usr/bin/mc mb --ignore-existing myminio/plugins;
+      /usr/bin/mc mb --ignore-existing myminio/extensions;
       /usr/bin/mc anonymous set download myminio/svgs;
-      /usr/bin/mc anonymous set download myminio/plugins;
+      /usr/bin/mc anonymous set download myminio/extensions;
       echo 'MinIO buckets and policies configured successfully.';
       exit 0;
       "

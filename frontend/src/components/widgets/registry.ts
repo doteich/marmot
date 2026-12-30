@@ -109,6 +109,7 @@ export const widgetRegistry: Record<string, WidgetManifest> = reactive({
     defaultProps: {
       title: 'Trend Curve',
       lineColor: '#0284c7',
+      interpolation: 'linear',
       showArea: true,
       showGrid: true,
       dataPoint: '',
@@ -128,6 +129,7 @@ export const widgetRegistry: Record<string, WidgetManifest> = reactive({
     defaultProps: {
       title: 'Trend Curve',
       lineColor: '#0284c7',
+      interpolation: 'linear',
       showArea: true,
       showGrid: true,
       dataPoint: '',
