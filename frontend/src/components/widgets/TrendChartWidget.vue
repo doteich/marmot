@@ -5,6 +5,7 @@ export { default as TrendChartConfig } from './TrendChartConfig.vue'
 <script setup lang="ts">
 import { ref, computed, toRef, onMounted, onBeforeUnmount, watch } from 'vue'
 import { Chart, type ChartConfiguration, type ScriptableContext, type ChartDataset } from 'chart.js'
+import type { AnnotationOptions } from 'chartjs-plugin-annotation'
 import { getChartThemeColors } from '@/plugins/chart'
 import { useHistoricalTelemetry, type HistoryPoint } from '@/composables/useHistoricalTelemetry'
 
@@ -15,9 +16,14 @@ const props = withDefaults(
     unit?: string
     showArea?: boolean
     lineColor?: string
+    interpolation?: 'linear' | 'cubic'
     showGrid?: boolean
     min?: number
     max?: number
+    upperWarning?: number
+    lowerWarning?: number
+    upperCritical?: number
+    lowerCritical?: number
     backgroundColor?: string
     borderColor?: string
     telemetryValues?: Record<string, unknown>
@@ -28,7 +34,12 @@ const props = withDefaults(
     unit: '',
     showArea: true,
     lineColor: '#0284c7',
+    interpolation: 'linear',
     showGrid: true,
+    upperWarning: undefined,
+    lowerWarning: undefined,
+    upperCritical: undefined,
+    lowerCritical: undefined,
     backgroundColor: '',
     borderColor: '',
     telemetryValues: () => ({}),
@@ -38,7 +49,7 @@ const props = withDefaults(
 const canvasRef = ref<HTMLCanvasElement | null>(null)
 const containerRef = ref<HTMLDivElement | null>(null)
 const canvasWrapperRef = ref<HTMLDivElement | null>(null)
-let chartInstance: Chart | null = null
+let chartInstance: Chart<'line'> | null = null
 let resizeObserver: ResizeObserver | null = null
 
 const dataPointRef = toRef(props, 'dataPoint')
@@ -79,6 +90,69 @@ const currentValue = computed<number | null>(() => {
   return null
 })
 
+function isFiniteNumber(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value)
+}
+
+const breachState = computed<'critical' | 'warning' | 'normal'>(() => {
+  const v = currentValue.value
+  if (v === null) return 'normal'
+  if (
+    (isFiniteNumber(props.upperCritical) && v >= props.upperCritical) ||
+    (isFiniteNumber(props.lowerCritical) && v <= props.lowerCritical)
+  ) {
+    return 'critical'
+  }
+  if (
+    (isFiniteNumber(props.upperWarning) && v >= props.upperWarning) ||
+    (isFiniteNumber(props.lowerWarning) && v <= props.lowerWarning)
+  ) {
+    return 'warning'
+  }
+  return 'normal'
+})
+
+function buildLimitAnnotations(): Record<string, AnnotationOptions<'line'>> {
+  const annotations: Record<string, AnnotationOptions<'line'>> = {}
+
+  const addLine = (
+    key: string,
+    value: number | undefined,
+    level: 'warning' | 'critical'
+  ) => {
+    if (!isFiniteNumber(value)) return
+    const isCritical = level === 'critical'
+    annotations[key] = {
+      type: 'line',
+      yMin: value,
+      yMax: value,
+      yScaleID: 'y',
+      adjustScaleRange: true,
+      borderColor: isCritical ? '#ef4444' : '#f59e0b',
+      borderWidth: isCritical ? 1.75 : 1.5,
+      borderDash: isCritical ? [4, 3] : [6, 4],
+      label: {
+        display: true,
+        content: `${isCritical ? 'CRIT' : 'WARN'} ${value}`,
+        position: 'end',
+        xAdjust: -4,
+        backgroundColor: isCritical ? 'rgba(239, 68, 68, 0.92)' : 'rgba(245, 158, 11, 0.9)',
+        color: isCritical ? '#ffffff' : '#0f172a',
+        padding: { x: 5, y: 2 },
+        borderRadius: 3,
+        font: { size: 9, weight: 'bold' },
+      },
+    }
+  }
+
+  addLine('lowerWarning', props.lowerWarning, 'warning')
+  addLine('upperWarning', props.upperWarning, 'warning')
+  addLine('lowerCritical', props.lowerCritical, 'critical')
+  addLine('upperCritical', props.upperCritical, 'critical')
+
+  return annotations
+}
+
 
 const spansAcrossDays = computed(() => {
   const pts = chartPoints.value
@@ -95,9 +169,10 @@ const spansAcrossDays = computed(() => {
   )
 })
 
-function buildChartConfig(): ChartConfiguration {
+function buildChartConfig(): ChartConfiguration<'line'> {
   const theme = getChartThemeColors(containerRef.value)
   const pts = chartPoints.value
+  const isCubic = props.interpolation === 'cubic'
 
   const data = pts.map((p) => ({
     x: new Date(p.time).getTime(),
@@ -128,7 +203,8 @@ function buildChartConfig(): ChartConfiguration {
             gradient.addColorStop(1, hexToRgba(props.lineColor || '#0284c7', 0.0))
             return gradient
           },
-          tension: 0.25,
+          tension: isCubic ? 0.4 : 0,
+          cubicInterpolationMode: isCubic ? 'monotone' : 'default',
         },
       ],
     },
@@ -148,6 +224,9 @@ function buildChartConfig(): ChartConfiguration {
       plugins: {
         legend: {
           display: false,
+        },
+        annotation: {
+          annotations: buildLimitAnnotations(),
         },
         tooltip: {
           backgroundColor: theme.tooltipBg,
@@ -207,6 +286,7 @@ function buildChartConfig(): ChartConfiguration {
         y: {
           min: props.min,
           max: props.max,
+          grace: '5%',
           grid: {
             display: props.showGrid !== false,
             color: theme.gridColor,
@@ -284,10 +364,17 @@ function updateChartData() {
 
   const ds = chartInstance.data.datasets[0] as ChartDataset<'line'> | undefined
   if (ds) {
+    const isCubic = props.interpolation === 'cubic'
     ds.data = data
     ds.borderColor = props.lineColor || '#0284c7'
     ds.label = props.title || 'Trend'
     ds.fill = props.showArea !== false ? 'origin' : false
+    ds.tension = isCubic ? 0.4 : 0
+    ds.cubicInterpolationMode = isCubic ? 'monotone' : 'default'
+  }
+
+  if (chartInstance.options.plugins?.annotation) {
+    chartInstance.options.plugins.annotation.annotations = buildLimitAnnotations()
   }
 
   // Update Y scale min/max
@@ -319,10 +406,15 @@ watch(
   [
     () => chartPoints.value,
     () => props.lineColor,
+    () => props.interpolation,
     () => props.showArea,
     () => props.showGrid,
     () => props.min,
     () => props.max,
+    () => props.upperWarning,
+    () => props.lowerWarning,
+    () => props.upperCritical,
+    () => props.lowerCritical,
     () => props.title,
   ],
   () => {
@@ -372,7 +464,13 @@ onBeforeUnmount(() => {
     }"
   >
     <!-- Header -->
-    <div class="chart-header">
+    <div
+      class="chart-header"
+      :class="{
+        'is-warning': breachState === 'warning',
+        'is-critical': breachState === 'critical',
+      }"
+    >
       <div class="header-meta">
         <span class="chart-title">{{ title }}</span>
         <span v-if="metadata.name" class="chart-tag">{{ metadata.name }}</span>
@@ -423,8 +521,41 @@ onBeforeUnmount(() => {
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-  margin-bottom: 4px;
+  margin: -10px -14px 6px -14px;
+  padding: 8px 14px 6px;
+  border-bottom: 1px solid transparent;
   flex-shrink: 0;
+  transition: background-color 0.2s ease, border-color 0.2s ease;
+}
+
+.chart-header.is-warning {
+  background: rgba(245, 158, 11, 0.2);
+  border-bottom-color: rgba(245, 158, 11, 0.5);
+}
+
+.chart-header.is-warning .chart-title,
+.chart-header.is-warning .readout-val {
+  color: #fbbf24;
+}
+
+:global([data-canvas-theme="cleanroom-light"]) .chart-header.is-warning .chart-title,
+:global([data-canvas-theme="cleanroom-light"]) .chart-header.is-warning .readout-val {
+  color: #b45309;
+}
+
+.chart-header.is-critical {
+  background: rgba(239, 68, 68, 0.22);
+  border-bottom-color: rgba(239, 68, 68, 0.55);
+}
+
+.chart-header.is-critical .chart-title,
+.chart-header.is-critical .readout-val {
+  color: #f87171;
+}
+
+:global([data-canvas-theme="cleanroom-light"]) .chart-header.is-critical .chart-title,
+:global([data-canvas-theme="cleanroom-light"]) .chart-header.is-critical .readout-val {
+  color: #dc2626;
 }
 
 .header-meta {

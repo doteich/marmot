@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -25,8 +26,29 @@ func getEnv(key, fallback string) string {
 	return fallback
 }
 
+func runHealthcheck(url string) {
+	client := &http.Client{Timeout: 2 * time.Second}
+	resp, err := client.Get(url)
+	if err != nil {
+		os.Exit(1)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		os.Exit(1)
+	}
+	os.Exit(0)
+}
+
 func main() {
+	healthcheck := flag.Bool("healthcheck", false, "run HTTP healthcheck against /health")
+	flag.Parse()
+
 	_ = godotenv.Load()
+
+	edgePort := getEnv("EDGE_PORT", "3001")
+	if *healthcheck {
+		runHealthcheck(fmt.Sprintf("http://127.0.0.1:%s/health", edgePort))
+	}
 
 	lvlStr := getEnv("LOG_LEVEL", "INFO")
 	var lvl slog.Leveler
@@ -47,9 +69,8 @@ func main() {
 	brokerURL := getEnv("MQTT_BROKER_URL", "tcp://localhost:1883")
 	mqttTopic := getEnv("MQTT_TOPIC", "#")
 	clientID := getEnv("MQTT_CLIENT_ID", fmt.Sprintf("marmot-edge-%d", time.Now().Unix()))
-	edgePort := getEnv("EDGE_PORT", "3001")
 	cloudURL := getEnv("CLOUD_API_URL", "http://127.0.0.1:3000")
-	siteID := getEnv("SITE_ID", "plant-edge-01")
+	siteID := getEnv("SITE_ID", "factory-edge-01")
 	siteName := getEnv("SITE_NAME", "Factory Edge 01")
 
 	syncIntervalStr := getEnv("SYNC_INTERVAL", "1h")
@@ -108,8 +129,9 @@ func main() {
 		_ = json.NewEncoder(w).Encode(tracker.GetAll())
 	})
 
+	edgeHost := getEnv("EDGE_HOST", "0.0.0.0")
 	server := &http.Server{
-		Addr:    fmt.Sprintf("127.0.0.1:%s", edgePort),
+		Addr:    fmt.Sprintf("%s:%s", edgeHost, edgePort),
 		Handler: router,
 	}
 

@@ -140,7 +140,7 @@ const activeColor = computed(() => {
     <div v-if="title" class="gauge-title">{{ title }}</div>
 
     <div class="gauge-content">
-      <svg viewBox="0 0 100 94" preserveAspectRatio="xMidYMid meet" class="gauge-svg">
+      <svg viewBox="4 4 92 91" preserveAspectRatio="xMidYMid meet" class="gauge-svg">
         <!-- Background 270° Arc -->
         <circle
           cx="50"
@@ -191,14 +191,28 @@ const activeColor = computed(() => {
         >
           {{ unit }}
         </text>
+        <text
+          x="16"
+          y="89"
+          text-anchor="start"
+          dominant-baseline="central"
+          class="gauge-svg-limit"
+        >
+          {{ min }}
+        </text>
+        <text
+          x="84"
+          y="89"
+          text-anchor="end"
+          dominant-baseline="central"
+          class="gauge-svg-limit"
+        >
+          {{ max }}
+        </text>
       </svg>
     </div>
 
-    <div class="gauge-limits">
-      <span>{{ min }}</span>
-      <span v-if="!hasSignal" class="no-signal-tag">NO SIGNAL</span>
-      <span>{{ max }}</span>
-    </div>
+    <div v-if="!hasSignal" class="no-signal-pill">NO SIGNAL</div>
   </div>
 </template>
 
@@ -213,8 +227,9 @@ const activeColor = computed(() => {
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: space-between;
-  padding: clamp(6px, 5cqmin, 16px);
+  justify-content: center;
+  gap: 2px;
+  padding: 6px;
   box-sizing: border-box;
   overflow: hidden;
   color: var(--canvas-theme-text, #f4f4f5);
@@ -222,8 +237,10 @@ const activeColor = computed(() => {
 }
 
 .gauge-title {
-  font-size: clamp(9px, 7cqmin, 18px);
-  font-weight: 600;
+  font-size: clamp(13px, 10cqmin, 28px);
+  font-weight: 700;
+  line-height: 1.2;
+  padding: 2px 4px;
   color: var(--canvas-theme-text-muted, #a1a1aa);
   text-transform: uppercase;
   letter-spacing: 0.05em;
@@ -238,6 +255,7 @@ const activeColor = computed(() => {
 .gauge-content {
   flex: 1;
   width: 100%;
+  min-width: 0;
   min-height: 0;
   display: flex;
   align-items: center;
@@ -245,6 +263,7 @@ const activeColor = computed(() => {
 }
 
 .gauge-svg {
+  display: block;
   width: 100%;
   height: 100%;
   max-width: 100%;
@@ -261,27 +280,28 @@ const activeColor = computed(() => {
 }
 
 .gauge-svg-unit {
-  font-size: 9px;
+  font-size: 10px;
   fill: var(--canvas-theme-text-muted, #a1a1aa);
   font-family: inherit;
 }
 
-.gauge-limits {
-  width: 82%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-  font-size: clamp(9px, 5.5cqmin, 14px);
-  color: var(--canvas-theme-text-muted, #a1a1aa);
-  flex-shrink: 0;
+.gauge-svg-limit {
+  font-size: 8.5px;
+  font-weight: 600;
+  fill: var(--canvas-theme-text-muted, #a1a1aa);
+  font-family: inherit;
 }
 
-.no-signal-tag {
-  font-size: clamp(8px, 4.5cqmin, 11px);
+.no-signal-pill {
+  font-size: clamp(10px, 6cqmin, 15px);
   font-weight: 700;
-  letter-spacing: 0.04em;
+  letter-spacing: 0.05em;
   color: #f87171;
+  background: rgba(239, 68, 68, 0.14);
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  border-radius: 9999px;
+  padding: 2px 8px;
   white-space: nowrap;
+  flex-shrink: 0;
 }
 </style>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { computed, onMounted } from 'vue'
 import { useDesigner } from '@/composables/useDesigner'
 import type { DashboardComponent } from '@/types/dashboard'
 
@@ -22,6 +22,38 @@ function updateProp(key: string, value: unknown) {
   })
 }
 
+function parseOptionalNumber(raw: string): number | undefined {
+  const trimmed = raw.trim()
+  if (trimmed === '') return undefined
+  const num = Number(trimmed)
+  return Number.isFinite(num) ? num : undefined
+}
+
+function asFinite(val: unknown): number | undefined {
+  return typeof val === 'number' && Number.isFinite(val) ? val : undefined
+}
+
+const limitValidationWarning = computed<string | null>(() => {
+  const lw = asFinite(props.component.props.lowerWarning)
+  const uw = asFinite(props.component.props.upperWarning)
+  const lc = asFinite(props.component.props.lowerCritical)
+  const uc = asFinite(props.component.props.upperCritical)
+
+  if (lw !== undefined && uw !== undefined && lw > uw) {
+    return 'Lower warning should be below upper warning.'
+  }
+  if (lc !== undefined && uc !== undefined && lc > uc) {
+    return 'Lower critical should be below upper critical.'
+  }
+  if (uw !== undefined && uc !== undefined && uw > uc) {
+    return 'Upper warning should be below upper critical.'
+  }
+  if (lc !== undefined && lw !== undefined && lc > lw) {
+    return 'Lower critical should be below lower warning.'
+  }
+  return null
+})
+
 const colorPresets = [
   { label: 'Cyan', color: '#0284c7' },
   { label: 'Emerald', color: '#10b981' },
@@ -32,7 +64,7 @@ const colorPresets = [
 </script>
 
 <template>
-  <div class="trend-chart-config">
+  <div class="marmot-config-stack">
     <div class="section-card">
       <div class="section-title">Telemetry Binding</div>
 
@@ -138,28 +170,94 @@ const colorPresets = [
         </div>
       </div>
 
+      <div class="form-row">
+        <label>Curve Interpolation</label>
+        <select
+          :value="component.props.interpolation || 'linear'"
+          class="inspector-select"
+          @change="updateProp('interpolation', ($event.target as HTMLSelectElement).value)"
+        >
+          <option value="linear">Linear</option>
+          <option value="cubic">Cubic Smooth (0.4)</option>
+        </select>
+      </div>
+
       <div class="grid-2x2">
         <div class="field-item">
           <label>Min Scale (Optional)</label>
           <input
-            :value="component.props.min"
+            :value="component.props.min ?? ''"
             type="number"
             placeholder="Auto"
             class="inspector-input"
-            @input="updateProp('min', ($event.target as HTMLInputElement).value ? Number(($event.target as HTMLInputElement).value) : undefined)"
+            @input="updateProp('min', parseOptionalNumber(($event.target as HTMLInputElement).value))"
           />
         </div>
         <div class="field-item">
           <label>Max Scale (Optional)</label>
           <input
-            :value="component.props.max"
+            :value="component.props.max ?? ''"
             type="number"
             placeholder="Auto"
             class="inspector-input"
-            @input="updateProp('max', ($event.target as HTMLInputElement).value ? Number(($event.target as HTMLInputElement).value) : undefined)"
+            @input="updateProp('max', parseOptionalNumber(($event.target as HTMLInputElement).value))"
           />
         </div>
       </div>
+    </div>
+
+    <!-- Threshold Limits -->
+    <div class="section-card">
+      <div class="section-title">Threshold Limits</div>
+
+      <div class="grid-2x2">
+        <div class="field-item">
+          <label class="limit-label"><span class="limit-dot is-warning" />Lower Warning</label>
+          <input
+            :value="component.props.lowerWarning ?? ''"
+            type="number"
+            placeholder="None"
+            class="inspector-input"
+            @input="updateProp('lowerWarning', parseOptionalNumber(($event.target as HTMLInputElement).value))"
+          />
+        </div>
+        <div class="field-item">
+          <label class="limit-label"><span class="limit-dot is-warning" />Upper Warning</label>
+          <input
+            :value="component.props.upperWarning ?? ''"
+            type="number"
+            placeholder="None"
+            class="inspector-input"
+            @input="updateProp('upperWarning', parseOptionalNumber(($event.target as HTMLInputElement).value))"
+          />
+        </div>
+      </div>
+
+      <div class="grid-2x2">
+        <div class="field-item">
+          <label class="limit-label"><span class="limit-dot is-critical" />Lower Critical</label>
+          <input
+            :value="component.props.lowerCritical ?? ''"
+            type="number"
+            placeholder="None"
+            class="inspector-input"
+            @input="updateProp('lowerCritical', parseOptionalNumber(($event.target as HTMLInputElement).value))"
+          />
+        </div>
+        <div class="field-item">
+          <label class="limit-label"><span class="limit-dot is-critical" />Upper Critical</label>
+          <input
+            :value="component.props.upperCritical ?? ''"
+            type="number"
+            placeholder="None"
+            class="inspector-input"
+            @input="updateProp('upperCritical', parseOptionalNumber(($event.target as HTMLInputElement).value))"
+          />
+        </div>
+      </div>
+
+      <p class="limit-hint">Leave blank to disable a limit. Header highlights on breach.</p>
+      <p v-if="limitValidationWarning" class="limit-warning">{{ limitValidationWarning }}</p>
     </div>
 
     <!-- Card Background Styling -->
@@ -210,118 +308,36 @@ const colorPresets = [
 </template>
 
 <style scoped>
-.trend-chart-config {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  width: 100%;
-  box-sizing: border-box;
-}
-
-.section-card {
-  background: var(--app-surface-subtle);
-  border: 1px solid var(--app-border);
-  border-radius: 8px;
-  padding: 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  box-sizing: border-box;
-}
-
-.section-title {
-  font-size: 11px;
-  font-weight: 700;
-  color: var(--app-text-muted);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-}
-
-.grid-2x2 {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-
-.field-item {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.field-item label,
-.form-row label {
-  font-size: 11px;
-  color: var(--app-text-muted);
-}
-
-.inspector-input,
-.inspector-select {
-  background: var(--app-input-bg);
-  border: 1px solid var(--app-input-border);
-  border-radius: 6px;
-  color: var(--app-text);
-  font-size: 12px;
-  padding: 6px 8px;
-  outline: none;
-  box-sizing: border-box;
-  width: 100%;
-  transition: border-color 0.15s ease;
-}
-
-.inspector-input:focus,
-.inspector-select:focus {
-  border-color: var(--app-accent);
-}
-
-.form-row {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.color-presets {
-  display: flex;
+.limit-label {
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
 }
 
-.color-btn {
-  width: 22px;
-  height: 22px;
-  border-radius: 4px;
-  border: 2px solid transparent;
-  cursor: pointer;
-  transition: transform 0.1s ease;
-}
-
-.color-btn:hover {
-  transform: scale(1.1);
-}
-
-.color-btn.active {
-  border-color: #f8fafc;
-}
-
-.hex-input {
-  flex: 1;
-}
-
-.color-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-}
-
-.color-picker {
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border: 1px solid var(--app-border);
-  border-radius: 4px;
-  cursor: pointer;
-  background: transparent;
+.limit-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
   flex-shrink: 0;
+}
+
+.limit-dot.is-warning {
+  background-color: #f59e0b;
+}
+
+.limit-dot.is-critical {
+  background-color: #ef4444;
+}
+
+.limit-hint {
+  margin: 0;
+  font-size: 11px;
+  color: var(--app-text-muted);
+}
+
+.limit-warning {
+  margin: 0;
+  font-size: 11px;
+  color: #f59e0b;
 }
 </style>

@@ -3,10 +3,14 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"flag"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
+	"strings"
+	"syscall"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -25,13 +29,30 @@ var (
 	MinioClient *minio.Client
 )
 
-func init() {
-	err := godotenv.Load()
-	if err != nil {
-		fmt.Println("unable to read env: ", err)
-		os.Exit(0)
+func getEnv(key, fallback string) string {
+	if val := strings.TrimSpace(os.Getenv(key)); val != "" {
+		return val
 	}
-	lvlStr := os.Getenv("LOG_LEVEL")
+	return fallback
+}
+
+func runHealthcheck(url string) {
+	client := &http.Client{Timeout: 2 * time.Second}
+	resp, err := client.Get(url)
+	if err != nil {
+		os.Exit(1)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		os.Exit(1)
+	}
+	os.Exit(0)
+}
+
+func init() {
+	// Load .env when present (local dev), but never exit when missing (Docker / CI).
+	_ = godotenv.Load()
+	lvlStr := getEnv("LOG_LEVEL", "INFO")
 
 	var lvl slog.Leveler
 
@@ -51,13 +72,21 @@ func init() {
 }
 
 func main() {
+	healthcheck := flag.Bool("healthcheck", false, "run HTTP healthcheck against /api/health")
+	flag.Parse()
+
+	port := getEnv("PORT", "3000")
+	if *healthcheck {
+		runHealthcheck(fmt.Sprintf("http://127.0.0.1:%s/api/health", port))
+	}
+
 	ctx := context.Background()
 	conStr := fmt.Sprintf("postgres://%s:%s@%s:%s/%s",
-		os.Getenv("POSTGRES_USER"),
-		os.Getenv("POSTGRES_PASSWORD"),
-		os.Getenv("POSTGRES_URL"),
-		os.Getenv("POSTGRES_PORT"),
-		os.Getenv("POSTGRES_DB"),
+		getEnv("POSTGRES_USER", "postgres"),
+		getEnv("POSTGRES_PASSWORD", "postgres"),
+		getEnv("POSTGRES_URL", "localhost"),
+		getEnv("POSTGRES_PORT", "5432"),
+		getEnv("POSTGRES_DB", "marmot"),
 	)
 
 	var err error
@@ -66,6 +95,7 @@ func main() {
 		Logger.Error("unable to connect to database", "error", err)
 		os.Exit(1)
 	}
+	defer Conn.Close()
 
 	if err := Conn.Ping(ctx); err != nil {
 		Logger.Error("unable to ping database", "error", err)
@@ -73,15 +103,14 @@ func main() {
 	}
 
 	// Initialize MinIO client
-	minioHost := os.Getenv("MINIO_HOST")
-	if minioHost == "" {
-		minioHost = "localhost"
-	}
-	minioEndpoint := fmt.Sprintf("%s:%s", minioHost, os.Getenv("MINIO_PORT"))
+	minioHost := getEnv("MINIO_HOST", "localhost")
+	minioPort := getEnv("MINIO_PORT", "9000")
+	minioEndpoint := fmt.Sprintf("%s:%s", minioHost, minioPort)
+	minioUseSSL := strings.EqualFold(getEnv("MINIO_USE_SSL", "false"), "true")
 
 	MinioClient, err = minio.New(minioEndpoint, &minio.Options{
-		Creds:  credentials.NewStaticV4(os.Getenv("MINIO_ROOT_USER"), os.Getenv("MINIO_ROOT_PASSWORD"), ""),
-		Secure: false,
+		Creds:  credentials.NewStaticV4(getEnv("MINIO_ROOT_USER", "minioadmin"), getEnv("MINIO_ROOT_PASSWORD", "minioadmin"), ""),
+		Secure: minioUseSSL,
 	})
 	if err != nil {
 		Logger.Error("unable to initialize MinIO client", "error", err)
@@ -173,8 +202,9 @@ func main() {
 	//
 	// IdleTimeout is the important one: it makes this server the predictable
 	// closer, so pooled connections are retired before the proxy reuses them.
+	listenAddr := getEnv("LISTEN_ADDR", fmt.Sprintf("0.0.0.0:%s", port))
 	server := &http.Server{
-		Addr:              "127.0.0.1:3000",
+		Addr:              listenAddr,
 		Handler:           router,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       60 * time.Second,
@@ -182,10 +212,25 @@ func main() {
 		IdleTimeout:       15 * time.Second,
 	}
 
-	Logger.Info("server listening", "addr", "http://127.0.0.1:3000", "docs", "http://127.0.0.1:3000/docs")
-	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		Logger.Error("unable to startup webserver", "error", err)
+	go func() {
+		Logger.Info("server listening", "addr", listenAddr, "docs", fmt.Sprintf("http://%s/docs", listenAddr))
+		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+			Logger.Error("unable to startup webserver", "error", err)
+			os.Exit(1)
+		}
+	}()
+
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+	<-quit
+
+	Logger.Info("shutting down marmot-cloud...")
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer shutdownCancel()
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		Logger.Error("graceful shutdown failed", "error", err)
 	}
+	Logger.Info("marmot-cloud stopped")
 }
 
 type componentHealth struct {

@@ -12,6 +12,9 @@ importers:
         specifier: ^3.5.42
         version: 3.5.45(typescript@6.0.3)
     devDependencies:
+      '@sit-onyx/icons':
+        specifier: ^1.13.0
+        version: 1.14.0
       '@tsconfig/node24':
         specifier: ^24.0.5
         version: 24.0.5
@@ -51,6 +54,9 @@ importers:
       prettier:
         specifier: 3.9.6
         version: 3.9.6
+      sit-onyx:
+        specifier: ^1.22.0
+        version: 1.23.1(@sit-onyx/icons@1.14.0)(typescript@6.0.3)(vue@3.5.45(typescript@6.0.3))
       typescript:
         specifier: ~6.0.0
         version: 6.0.3
@@ -383,6 +389,10 @@ packages:
 
   '@rolldown/pluginutils@1.0.1':
     resolution: {integrity: sha512-2j9bGt5Jh8hj+vPtgzPtl72j0yRxHAyumoo6TNfAjsLB04UtpSvPbPcDcBMxz7n+9CYB0c1GxQFxYRg2jimqGw==}
+
+  '@sit-onyx/icons@1.14.0':
+    resolution: {integrity: sha512-buiqw/crT8hrtxMGlQ4xviWVMRPERbnEsfH5DBHiJFpUljIUUZOGDiFE1Rkr5B5l8Q2PON9q9SrckjxdyXueBg==}
+    engines: {node: '>=22'}
 
   '@tsconfig/node24@24.0.5':
     resolution: {integrity: sha512-DWC54fGPuhZgg3Ighg4Y/A/bA3ZdB5hnzAuv/MkQ/X85sVsBsMQxu8t7khutdYeiNksBbFdDyeqv1HSW2Zl8aA==}
@@ -1035,6 +1045,14 @@ packages:
     resolution: {integrity: sha512-PcByqNyT/38F2kDNi006HAMRJaULuBzq/FOsw3qdZvX/GA9W/jamDaRskgHjubHiftXK5sIFxLNkvrXUwcof6Q==}
     engines: {node: '>= 0.4'}
 
+  sit-onyx@1.23.1:
+    resolution: {integrity: sha512-qwm636C9si/MVwyx6Rnn2luD97pXHdc1TIbwUZio/iDb5aJNQRYAD8zSdRu3Hb46z3FZn7eAhr7iFEhKqI5/BA==}
+    engines: {node: '>=22'}
+    peerDependencies:
+      '@sit-onyx/icons': ^1.14.0
+      typescript: '>= 5.2.2'
+      vue: '>= 3.5.0'
+
   source-map-js@1.2.2:
     resolution: {integrity: sha512-KGj/8Y43x35aZVDtt+J4mK1hoLGHULMYfSkODJNQjNDC3oW1PqPoxMwo0pLUsWM/UEGzON/NxeHywEfNXNP3Vw==}
     engines: {node: '>=0.10.0'}
@@ -1379,6 +1397,8 @@ snapshots:
     optional: true
 
   '@rolldown/pluginutils@1.0.1': {}
+
+  '@sit-onyx/icons@1.14.0': {}
 
   '@tsconfig/node24@24.0.5': {}
 
@@ -2052,6 +2072,12 @@ snapshots:
   shebang-regex@3.0.0: {}
 
   shell-quote@1.12.0: {}
+
+  sit-onyx@1.23.1(@sit-onyx/icons@1.14.0)(typescript@6.0.3)(vue@3.5.45(typescript@6.0.3)):
+    dependencies:
+      '@sit-onyx/icons': 1.14.0
+      typescript: 6.0.3
+      vue: 3.5.45(typescript@6.0.3)
 
   source-map-js@1.2.2: {}
 
